@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { KEY } from './core.js';
 
 export const DEFAULT_PACK_ID = 'default';
@@ -30,7 +31,7 @@ export function packReason(packId, state, store) {
     const pack=state.packs.find(p=>p.id===(packId || DEFAULT_PACK_ID));
     return !pack?'所属创作包已删除':!enabledPackIds(state,store).has(pack.id)?`创作包「${pack.name}」在当前聊天未启用`:'';
 }
-export function preparePackImport(raw, records, state, current, idFactory=()=>crypto.randomUUID(), analysisModules=[]) {
+export function preparePackImport(raw, records, state, current, idFactory=()=>newUuid(), analysisModules=[]) {
     let pack=validatePack(raw), changes=[];
     if(state.packs.some(p=>p.id===pack.id) || state.retiredPackIds?.includes(pack.id)) {const old=pack.id;pack.id=idFactory();changes.push(`包 ID 冲突或曾被删除：${old} → ${pack.id}（作为新包）`);}
     const used=new Set(current.map(s=>s.id));

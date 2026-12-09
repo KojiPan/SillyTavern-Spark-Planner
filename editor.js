@@ -1,5 +1,6 @@
 import { installTextTools } from './text-tools.js';
 import { syncControlColors } from './ui.js';
+import { writeClipboardText } from './browser-compat.js';
 // Shared native modal shell. Drafts live in controls until a successful save.
 export const element=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 export function action(text,run) {
@@ -106,6 +107,18 @@ export async function editDialog(context,{title,fields,submit,notify=()=>{},labe
 export const readDialog=(context,{title,render,notify,size='work'})=>editDialog(context,{title,readOnly:true,fields:{},notify,size,setup:({body,popup})=>{
     popup.dlg.classList.add('spark-read-dialog');body.tabIndex=0;return render(body,popup);
 }});
+
+export async function copyTextWithFeedback(context,text,notify=()=>{},success='已复制') {
+    try{await writeClipboardText(text);notify(success);return true;}
+    catch{
+        await readDialog(context,{title:'手动复制',notify,render:body=>{
+            const input=element('textarea');input.value=String(text);input.readOnly=true;input.spellcheck=false;input.setAttribute('aria-label','可手动复制的完整文本');
+            const select=action('全选文本',()=>{input.focus({preventScroll:true});input.select();input.setSelectionRange(0,input.value.length);});
+            body.append(element('p','浏览器未允许自动复制，请全选下方文本后使用系统复制。','spark-hint'),select,input);
+        }});
+        return false;
+    }
+}
 
 // Values follow world_info_position and extension_prompt_roles in this host.
 export const INSERT_POSITIONS=[['0','角色定义前'],['1','角色定义后'],['2','作者注前'],['3','作者注后'],['4','聊天内（Depth）'],['5','示例前'],['6','示例后'],['7','Outlet']];

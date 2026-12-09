@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { moreMenu } from './ui.js';
 import { selectedEntryActions } from './selected-entry.js';
 import { versionEditor } from './version-editor.js';
@@ -98,7 +99,7 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
         const bound=settings().world;
         // Always resolve the latest native attributes, including changes in the native editor.
         if(existing)await world.reload();
-        const skill=existing?(await world.skills()).find(s=>s.id===existing.id):{id:crypto.randomUUID(),packId:selectedPack,type:'spark',title:'',category:category.value || '未分类',body:'',recommendation:'',enabled:true,native:settings().insertionDefaults?.spark};
+        const skill=existing?(await world.skills()).find(s=>s.id===existing.id):{id:newUuid(),packId:selectedPack,type:'spark',title:'',category:category.value || '未分类',body:'',recommendation:'',enabled:true,native:settings().insertionDefaults?.spark};
         if(!skill)throw new Error('条目已删除，请刷新素材');
         let editNext=false, getVersions,navigateId;
         const initial=versionsOf(skill)[0];
@@ -122,7 +123,7 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
             if(!existing)controls.type.addEventListener('change',()=>{for(const [key,spec] of Object.entries(insertionFields(settings().insertionDefaults?.[controls.type.value]))){controls[key].value=spec.value ?? ''; }visibility();});
             if(existing && !readOnly)body.append(button('复制为新素材',async()=>{
                 const values=Object.fromEntries(Object.entries(controls).map(([key,input])=>[key,input.type==='checkbox'?input.checked:input.value]));
-                await world.upsert({...skill,...values,id:crypto.randomUUID(),title:values.title+'（副本）',versions:getVersions().map(v=>({...v,id:crypto.randomUUID()})),native:{...skill.native,...insertionValues(values)}});
+                await world.upsert({...skill,...values,id:newUuid(),title:values.title+'（副本）',versions:getVersions().map(v=>({...v,id:newUuid()})),native:{...skill.native,...insertionValues(values)}});
                 await reload();notify('已复制为独立素材');
             }));
             if(existing && !readOnly){

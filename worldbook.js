@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { KEY } from './core.js';
 import { validateSkill, NATIVE_FIELDS } from './skill-pack.js';
 import { ecotEntry } from './ecot.js';
@@ -50,7 +51,7 @@ export class Worldbook {
             await this.context().eventSource.emit(this.context().eventTypes.WORLDINFO_UPDATED, name, structuredClone(data));
             return result;
         };
-        if (navigator.locks) return navigator.locks.request(`spark-world:${name}`, transaction);
+        if (typeof globalThis.navigator?.locks?.request==='function') return globalThis.navigator.locks.request(`spark-world:${name}`, transaction);
         // Serialize this page's edits even on hosts without the Web Locks API.
         const pending=(writes.get(name) || Promise.resolve()).catch(()=>{}).then(transaction);
         writes.set(name,pending);
@@ -84,7 +85,7 @@ export class Worldbook {
         await this.ensureDiscovery();
     }
     async addSkill(input) {
-        return this.upsert({ ...input, id:input.id || crypto.randomUUID() });
+        return this.upsert({ ...input, id:input.id || newUuid() });
     }
     syncEcotEntries(data, api, name) {
         const owned = Object.values(data.entries).filter(e => e[KEY]?.owner === KEY);
@@ -260,7 +261,7 @@ export class Worldbook {
     backupKey(name) {
         const storage=this.context().accountStorage;
         let scope=storage.getItem('spark-backup-scope');
-        if(!scope){scope=crypto.randomUUID();storage.setItem('spark-backup-scope',scope);}
+        if(!scope){scope=newUuid();storage.setItem('spark-backup-scope',scope);}
         return `spark-backup:${scope}:${name}`;
     }
     async backups(name=this.settings().world) {
@@ -295,7 +296,7 @@ export class Worldbook {
             entry = api.createWorldInfoEntry(name, data);
             if (!entry) throw new Error('无法创建规划提示条目。');
             Object.assign(entry, { comment: '火花规划器 · 心理发现（镜像）', position: 4, role: 0, depth: 0, order: 100, probability: 100, useProbability: true,
-                [KEY]: { owner: KEY, kind: 'discovery', id: crypto.randomUUID() } });
+                [KEY]: { owner: KEY, kind: 'discovery', id: newUuid() } });
         }
         entry.disable = true;
         if (text !== undefined) entry.content = text;

@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { SKILL_VERSION_FIELDS, versionValue } from './ecot.js';
 
 // Shared by Skills and analysis modules. Identity and insertion remain on the owner.
@@ -70,7 +71,7 @@ export async function generationModel(context) {
 }
 
 // Conflicting imported definitions get new IDs, and only imported references are rewritten.
-export function mergeImportedTags(local, incoming, skills, newId = () => crypto.randomUUID()) {
+export function mergeImportedTags(local, incoming, skills, newId = () => newUuid()) {
     const tags = structuredClone(local || []), records = structuredClone(skills), changes = [], mapping = new Map();
     for (const raw of incoming || []) {
         const tag = validateTag(raw), old = tags.find(t => t.id === tag.id);

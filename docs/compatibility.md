@@ -63,3 +63,34 @@
 独立面板新增使用两版 getContext 已提供的 `Popup` 与 `POPUP_TYPE.DISPLAY`，以及公开实例的 `show()`、`completeCancelled()`、`onClose` 和 DOM 字段 `dlg`。已核对官方 1.18.0/1.19.1 的 `public/scripts/popup.js`：本插件所用构造参数和生命周期均存在；1.19.1 对自定义输入 autofocus 的新增不涉及本插件。魔法棒采用两版官方 Gallery 在 `public/scripts/extensions/gallery/index.js:addGalleryWandButton` 中使用的 `#extensionsMenu` 扩展挂载点与通用菜单类，无需另设版本分支。
 
 参考：[官方弹窗文档](https://docs.sillytavern.app/for-contributors/writing-extensions/#custom-popups)、[1.18.0 Popup](https://github.com/SillyTavern/SillyTavern/blob/1.18.0/public/scripts/popup.js)、[1.18.0 Gallery](https://github.com/SillyTavern/SillyTavern/blob/1.18.0/public/scripts/extensions/gallery/index.js)。自己的弹窗 `dlg` 样式类及原生输入区选择器属于版本相关边界，后续升级需回归，未修改核心文件或原生模板。
+## 2026-12-10：局域网 HTTP 非安全上下文兼容修复（本地未发布）
+
+### 已确认根因
+
+用户提供的 `installTextStats(text-stats.js:66)` → `installTextTools` → `renderPrompts` 堆栈与本插件源码完全对应。原 `installTextStats` 同步调用 `crypto.randomUUID()` 生成辅助 DOM ID。`randomUUID` 只在安全上下文提供；localhost 通常被浏览器视为可信来源，但电脑通过手机 LAN IP 的 HTTP 地址访问通常不属于安全上下文。参见 [randomUUID](https://developer.mozilla.org/en-US/docs/Web/API/Crypto/randomUUID)、[getRandomValues](https://developer.mozilla.org/en-US/docs/Web/API/Crypto/getRandomValues) 和 [Clipboard API](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API)。
+
+初始化末尾是 `renderPrompts(); refreshBooks(); flow.recoverInterrupted(); renderPlan()`。Token 统计同步异常会跳过后续世界书列表刷新、中断记录恢复和首轮素材/创作包渲染；不应说所有点击事件都没绑定，因为多数事件在此之前已注册。创作库浏览包本身通过 `browse` → `render`/`applyFilter` 切换，没有直接 UUID 调用，但依赖首轮世界书/包状态和选项渲染。素材编辑通过 `editSkill` → `editDialog` → `installTextTools` 也会触发同一个故障；只读查看可绕过统计控件，因此可能表现为部分入口正常、编辑失败。
+
+本地宿主原生 Popup 使用 `utils.uuidv4()`，已检查它在原生 `randomUUID` 不存在时有自己的回退；世界书 `createWorldInfoEntry` 使用整数 UID，没有直接调用该受限 API。本轮未修改这些宿主实现。
+
+### 最小兼容边界
+
+- 新增 `browser-compat.js`，不修改 `window.crypto` 或其他宿主全局。所有插件生产代码 UUID 调用统一使用 `newUuid`：原生 `randomUUID` 可用时优先使用；不存在或调用受限时用 `getRandomValues` 生成随机字节，并设置 v4 版本位和 RFC 变体位。没有 `Math.random` 降级；连安全随机数都不可用时明确报告不支持，不生成低质量资产 ID。
+- 覆盖统计控件、Skill/版本/包/模块/模型标签/渠道的新建与复制、导入冲突重映射、聊天轮次/草稿/运行/证据 ID 和备份作用域。只影响新 ID 的生成，既有素材 ID、包归属、聊天元数据和历史快照不迁移、不重置。
+- 所有复制入口统一经过 `writeClipboardText`：优先 Clipboard API，缺失/拒绝则尝试 `execCommand('copy')`。临时文本框放在当前打开的 dialog 内，避免模态弹窗令外层 body inert 导致复制失效；复制后移除临时节点并恢复焦点、输入选区和文本选区。
+- 两种自动复制方式都受限时，`copyTextWithFeedback` 使用现有原生只读弹窗展示完整文本及“全选文本”，允许系统手动复制，不显示“复制成功”。涵盖两个素材目录、火花目录、指导、原始输出、装配快照、完整请求和运行诊断；不截断内容，不改写正文。
+- 本插件没有直接使用 `crypto.subtle`、文件系统选择器、Service Worker 等其他安全上下文 API。Web Locks 已有缺失时的本页串行写入队列，本次仅加强 `locks.request` 的函数检查，保留原有并发冲突检查和备份语义。
+- localhost、HTTPS、LAN HTTP 走同一功能入口，按 API 实际能力选择兼容路径；不要求 HTTPS，不更改浏览器安全策略。
+
+### SCRIPT_TYPES 的归属边界
+
+本插件源码没有 `SCRIPT_TYPES` 标识或对正则引擎的相关导入。本地宿主 `public/scripts/extensions/regex/index.js` 从 `engine.js` 导入它，当前本地 `engine.js` 确实导出了该常量。仅凭未带完整 URL 的报错短句，无法确认手机部署中究竟是哪个文件/版本不匹配；没有修改宿主或其他插件。若修复 UUID 后仍出现此错误，需要以控制台给出的请求 URL 和导入位置另行定位，不能把它当作火花 UUID 问题的同一个根因。
+
+### 已执行验证与实际环境边界
+
+- `npm run check`：运行时 JS 语法通过。
+- `npm test`：135 项全部通过。新增 UUID 原生/缺失/受限、合法 v4 位/变体位、随机 ID 唯一性，以及模拟 `isSecureContext=false`、没有 `randomUUID` 时的完整文本工具栏、后续事件注册和编辑操作。
+- 同样缺失 `randomUUID` 时，手动草稿/轮次/策略/执行记录及 Planner 回归通过。缺失 Web Locks 时的实际世界书读写 Mock 覆盖新增 ID、并发串行化、既有字段、失败/冲突保护和备份恢复。
+- 剪贴板 Mock 覆盖正常安全上下文、无 Clipboard API、权限拒绝、无复制权限、无旧 API、完整长文本、dialog 内临时节点、清理及焦点/选区恢复。生产代码扫描回归禁止重新引入分散的 UUID/Clipboard 调用。
+- 本地构建与依赖完整性检查应包含新的 `browser-compat.js`。测试不调用真实模型、不访问用户手机实例，也没有配置浏览器安全例外；模拟 API 缺失不等于三类设备已完成实机验收。
+- 部署本地修复后，电脑 LAN HTTP 刷新页面，检查控制台不再出现本插件的 UUID 异常，再依次测试首次包列表、切换浏览包、已有 Skill 编辑/保存/取消、新建/复制素材和两个目录复制。手机 localhost 与电脑 localhost/HTTPS 应复测同样路径；复制受浏览器权限阻止时应显示完整的手动复制窗口。

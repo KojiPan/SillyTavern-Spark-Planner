@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { element as el, action, editDialog } from './editor.js';
 import { generationModel, versionsOf } from './model-versions.js';
 import { versionEditor } from './version-editor.js';
@@ -14,7 +15,7 @@ export function installAnalysisSettings(root,context,settings,world,flow,refresh
     async function edit(existing) {
         if(!settings().world)throw new Error('请先绑定世界书');
         const original=bound(), packs=(await world.packState()).packs;
-        const module=existing || {id:crypto.randomUUID(),name:'',description:'',packId:packs[0].id,enabled:true,order:Math.max(-1,...modules.map(m=>m.order))+1,injectionMode:'guidance',analysis:'',outputFormat:''};
+        const module=existing || {id:newUuid(),name:'',description:'',packId:packs[0].id,enabled:true,order:Math.max(-1,...modules.map(m=>m.order))+1,injectionMode:'guidance',analysis:'',outputFormat:''};
         const initial=versionsOf(module,ANALYSIS_FIELDS)[0];let getVersions;
         await editDialog(context,{title:existing?'编辑分析模块':'新增分析模块',size:'work',tokenTarget:'planner',notify,fields:{
             name:{label:'模块名称',value:module.name,required:true},

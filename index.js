@@ -8,7 +8,7 @@ import { getViewState } from './view-state.js';
 import { installFeatures } from './features.js';
 import { DEFAULT_PLANNER_PRESET } from './planner-context.js';
 import { installDiscoverySettings } from './discovery-settings.js';
-import { editDialog, insertionTag, INSERT_POSITIONS } from './editor.js';
+import { editDialog, insertionTag, INSERT_POSITIONS, copyTextWithFeedback } from './editor.js';
 import { hasEcot } from './ecot.js';
 import { installTextTools } from './text-tools.js';
 import { moreMenu, installMenuDismissal, bindMaterialChip, matchesMaterialFilters, selectVisibleMaterials, syncControlColors } from './ui.js';
@@ -443,7 +443,7 @@ panel.addEventListener('click', async event => {
             await flow.generateWithPlan({replan:action==='replan-generate',validateTarget:()=>{if(findInput().value.trim())throw new Error('输入框有新内容，已保留规划；请清空后再生成');}});await renderPlan();return;
         }
         if(action==='raw'){const debug=find('[data-current-debug]');debug.hidden=false;debug.open=!debug.open;return;}
-        if(action==='copy-raw'){await navigator.clipboard.writeText(flow.current()?.raw || '');notify('原始输出已复制');return;}
+        if(action==='copy-raw'){await copyTextWithFeedback(context,flow.current()?.raw || '',notify,'原始输出已复制');return;}
         if(action==='request'){const plan=flow.current(),record=flow.store().history.find(r=>r.id===flow.active?.generationRecordId) || flow.store().history.find(r=>r.generation?.turn===plan?.turn && r.generation.chat===flow.chatKey()) || flow.store().history.find(r=>r.id===plan?.id);await showRunDiagnostics(context,record || {},notify,{editSkill:features.editSkill});return;}
         if (action === 'cancel') {
             flow.cancel();await flow.settleReply(false);view.phase=null;view.active=false;await renderPlan();

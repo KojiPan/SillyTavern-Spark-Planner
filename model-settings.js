@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { element as el, action, editDialog } from './editor.js';
 import { generationModel, matchTags, validateTag } from './model-versions.js';
 
@@ -13,7 +14,7 @@ export function installModelSettings(root, context, settings, flow, refresh, not
     function test(){hits.textContent='命中标签：'+(matchTags(tester.value,tags()).map(t=>t.name).join('、') || '无');}
     tester.addEventListener('input',test);
     async function editTag(existing) {
-        const tag=existing || {id:crypto.randomUUID(),name:'',groups:[],priority:0};
+        const tag=existing || {id:newUuid(),name:'',groups:[],priority:0};
         await editDialog(context,{title:existing?'编辑模型标签':'新增模型标签',notify,fields:{
             name:{label:'显示名称',required:true,value:tag.name},
             groups:{label:'匹配规则：每行一个 OR 组；同行关键词用 + 分隔（AND，忽略大小写）',type:'textarea',required:true,value:tag.groups.map(g=>g.join(' + ')).join('\n')},

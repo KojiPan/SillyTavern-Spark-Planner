@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { element as el, action } from './editor.js';
 import { versionsOf, validateVersions } from './model-versions.js';
 import { SKILL_VERSION_FIELDS, versionValue } from './ecot.js';
@@ -51,7 +52,7 @@ export function versionEditor({ body, controls, rows, visibility }, item, tags, 
         actions.append(target, action('新增适配版本', () => {
             capture(); const tagId = target.value || null;
             if (tagId == null && versions.some(v => v.tagId == null)) return;
-            active = { id: crypto.randomUUID(), tagId, priority: 0, ...Object.fromEntries(fields.map(k => [k, versionValue(k)])) };
+            active = { id: newUuid(), tagId, priority: 0, ...Object.fromEntries(fields.map(k => [k, versionValue(k)])) };
             versions.push(active); draw();
         }), action('删除版本', async () => {
             if (versions.length <= 1) return;

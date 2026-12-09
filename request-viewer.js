@@ -1,4 +1,4 @@
-import { element as el, action, editDialog } from './editor.js';
+import { element as el, action, editDialog, copyTextWithFeedback } from './editor.js';
 
 export const contentText=value=>typeof value==='string'?value:JSON.stringify(value,null,2) ?? '';
 export function messageText(message) {
@@ -17,10 +17,7 @@ export function requestText(request) {
 export async function showRequest(context,record,notify=()=>{}) {
     // Everything in this window comes from this saved record, never live settings.
     const request=structuredClone(record.request), diagnostics=structuredClone(record.requestDiagnostics || {});
-    const copy=async text=>{
-        try{await navigator.clipboard.writeText(text);notify('已复制');}
-        catch{await editDialog(context,{title:'复制内容',readOnly:true,large:true,fields:{text:{label:'可手动选择复制',type:'textarea',value:text}},notify});}
-    };
+    const copy=text=>copyTextWithFeedback(context,text,notify);
     const download=(ext,text)=>{
         const url=URL.createObjectURL(new Blob([text],{type:ext==='json'?'application/json':'text/plain;charset=utf-8'}));
         const a=el('a');a.href=url;a.download=`spark-request-${String(record.id).replace(/[^\w-]/g,'_')}.${ext}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);

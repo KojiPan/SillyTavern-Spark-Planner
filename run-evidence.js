@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 // Evidence only: never add markers to prompts or change request/generation behavior.
 const PARAMETERS=['model','chat_completion_source','stream','max_tokens','max_completion_tokens','temperature','top_p','top_k','min_p','seed','reasoning_effort','custom_prompt_post_processing'];
 export function sanitizedRequest(data,kind){
@@ -5,7 +6,7 @@ export function sanitizedRequest(data,kind){
     if(Array.isArray(data.messages))body.messages=data.messages.map(message=>Object.fromEntries(['role','content','name','tool_calls','tool_call_id'].filter(k=>message[k]!==undefined).map(k=>[k,structuredClone(message[k])])));
     else for(const key of ['prompt','input'])if(typeof data[key]==='string')body[key]=data[key];
     for(const key of ['tools','tool_choice','response_format','json_schema','system','stop'])if(data[key]!==undefined)body[key]=structuredClone(data[key]);
-    const request={schemaVersion:1,id:crypto.randomUUID(),kind,state:'captured',capturedAt:new Date().toISOString(),boundary:'browser-fetch',parameters:Object.fromEntries(PARAMETERS.filter(k=>data[k]!==undefined).map(k=>[k,structuredClone(data[k])])),body};
+    const request={schemaVersion:1,id:newUuid(),kind,state:'captured',capturedAt:new Date().toISOString(),boundary:'browser-fetch',parameters:Object.fromEntries(PARAMETERS.filter(k=>data[k]!==undefined).map(k=>[k,structuredClone(data[k])])),body};
     if(JSON.stringify(body).length>500000){delete request.body;request.state='too-large';}
     return request;
 }

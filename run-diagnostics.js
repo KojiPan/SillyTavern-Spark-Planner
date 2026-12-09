@@ -1,4 +1,4 @@
-import { element as el, action, readDialog } from './editor.js';
+import { element as el, action, readDialog, copyTextWithFeedback } from './editor.js';
 import { showRequest } from './request-viewer.js';
 import { requestBodyText, guidanceCount } from './run-evidence.js';
 import { renderInjection } from './injection-viewer.js';
@@ -25,7 +25,7 @@ export function diagnosticStages(record){
 export function showRunDiagnostics(context,record,notify=()=>{},{editSkill}={}){
     // Freeze the selected run, rather than read a different live run after a tab switch.
     record=structuredClone(record);
-    const copy=async text=>{try{await navigator.clipboard.writeText(text);notify('已复制');}catch{notify('无法访问剪贴板，可选择正文复制',true);}};
+    const copy=text=>copyTextWithFeedback(context,text,notify);
     const fold=(title,text)=>{const d=el('details');d.append(el('summary',title),el('pre',text));return d;};
     const requestView=(body,kind)=>{
         const request=record.evidence?.requests?.[kind];
@@ -68,7 +68,7 @@ export function showRunDiagnostics(context,record,notify=()=>{},{editSkill}={}){
             generation.append(el('p',`${item.title} · ${item.versionLabel || '装配版本'} · 计划使用 · ${activated?'观察到世界书激活':'激活证据未记录'} · 最终来源未确认`));
             if(item.kind==='skill' && editSkill){const issue=el('p','','spark-hint');generation.append(action('编辑当前素材',async()=>{try{await editSkill(item.id,item.versionId);}catch(error){issue.textContent=error.message;}}),issue);}
         }
-        if(record.generation?.items){const assembly=el('details');assembly.append(el('summary','当时装配正文'));const contents=el('div');assembly.append(contents);renderInjection(contents,record.generation,{kind:'assembly',notify});generation.append(assembly);}
+        if(record.generation?.items){const assembly=el('details');assembly.append(el('summary','当时装配正文'));const contents=el('div');assembly.append(contents);renderInjection(contents,record.generation,{kind:'assembly',notify,context});generation.append(assembly);}
         generation.append(el('h4','Generation 完整请求'));requestView(generation,'generation');
         const timeline=get('timeline'),list=el('ol',undefined,'spark-diagnostic-timeline');
         for(const event of record.evidence?.events || []){const row=el('li');row.append(el('time',new Date(event.time).toLocaleTimeString()),el('span',EVENTS[event.type] || event.type));if(event.httpStatus!=null)row.append(el('small',` · HTTP ${event.httpStatus}`));list.append(row);}timeline.append(list);

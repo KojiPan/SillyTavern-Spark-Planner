@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { generationModel, resolveSkills, resolveVersion } from './model-versions.js';
 import { KEY, DEFAULT_PROMPTS, currentTurn, freezeCatalog, parsePlanner, plannerSections, overlayLore, analysisOutputProtocol, extractGuidance } from './core.js';
 import { independentPlanner, inheritedPlanner } from './channels.js';
@@ -50,7 +51,7 @@ export class Workflow {
     setPolicy(id,value) {
         const items={...this.policies()};
         if(value==='auto')delete items[id];else if(['required','excluded'].includes(value))items[id]=value;
-        this.store().selectionPolicy={chat:this.chatKey(),world:this.settings().world,items,revision:crypto.randomUUID()};
+        this.store().selectionPolicy={chat:this.chatKey(),world:this.settings().world,items,revision:newUuid()};
         this.context().saveMetadataDebounced();
     }
     clearPolicies() { delete this.store().selectionPolicy;this.context().saveMetadataDebounced(); }
@@ -104,7 +105,7 @@ export class Workflow {
         const user = currentTurn(this.context().chat);
         if (!user) throw new Error('当前没有玩家消息。请先发送输入，或填写输入后使用“仅规划”。');
         user.extra ??= {};
-        user.extra[KEY] ??= crypto.randomUUID();
+        user.extra[KEY] ??= newUuid();
         return user.extra[KEY];
     }
     current() {
@@ -149,7 +150,7 @@ export class Workflow {
         const selected=Object.fromEntries(['reasoning','spark'].map(type=>[type,(saved.selected[type] || []).filter(id=>available.some(s=>s.id===id && s.type===type))]));
         store.manualArrangement={...saved,selected:structuredClone(selected)};
         const user=currentTurn(this.context().chat);
-        const plan={id:crypto.randomUUID(),chat:this.chatKey(),world:saved.world,turn:user?this.turn():null,input:user?.mes ?? null,next:!user,selected,discovery:saved.discovery,source:'manual',raw:'',warnings:[],revision:0,applied:false};
+        const plan={id:newUuid(),chat:this.chatKey(),world:saved.world,turn:user?this.turn():null,input:user?.mes ?? null,next:!user,selected,discovery:saved.discovery,source:'manual',raw:'',warnings:[],revision:0,applied:false};
         this.store().draft=plan;
         return this.apply(plan);
     }
@@ -170,7 +171,7 @@ export class Workflow {
     }
     ensureDraft() {
         let plan=this.current();
-        if(!plan)plan={id:crypto.randomUUID(),chat:this.chatKey(),world:this.settings().world,turn:null,input:null,next:true,selected:{reasoning:[],spark:[]},discovery:'',raw:'',warnings:[],source:'manual',revision:0,applied:false};
+        if(!plan)plan={id:newUuid(),chat:this.chatKey(),world:this.settings().world,turn:null,input:null,next:true,selected:{reasoning:[],spark:[]},discovery:'',raw:'',warnings:[],source:'manual',revision:0,applied:false};
         if(this.store().draft!==plan)this.store().draft=structuredClone(plan);
         return this.store().draft;
     }
@@ -265,7 +266,7 @@ export class Workflow {
         if(this.mode()==='manual')throw new Error('手动编排模式不调用 Planner，请直接应用本轮方案。');
         if (this.run) throw new Error('Planner 正在执行。');
         const c = this.context();
-        const run = { id: crypto.randomUUID(), chat: this.chatKey(), world: this.settings().world, turn: this.turn(), cancelled: false, controller:new AbortController() };
+        const run = { id: newUuid(), chat: this.chatKey(), world: this.settings().world, turn: this.turn(), cancelled: false, controller:new AbortController() };
         this.run = run;
         this.active = null;
         this.lastRequest = null;
@@ -372,7 +373,7 @@ export class Workflow {
         if(!active || this.run || active.chat!==this.chatKey() || active.world!==this.settings().world || active.generationRecordId)return;
         let record=this.store().history.find(r=>r.id===active.id && !r.generation);
         if(!record) {
-            record={id:crypto.randomUUID(),sourceId:active.sourceId || active.id,planId:active.id,turn:active.turn,chat:active.chat,time:new Date().toISOString(),raw:active.raw || '',
+            record={id:newUuid(),sourceId:active.sourceId || active.id,planId:active.id,turn:active.turn,chat:active.chat,time:new Date().toISOString(),raw:active.raw || '',
                 parsed:structuredClone(active.original),plan:{id:active.id,source:active.source,selected:structuredClone(active.selected),discovery:active.discovery}};
             this.store().history.unshift(record);this.trimHistory();
         }
@@ -448,7 +449,7 @@ export class Workflow {
             const replay=['swipe','regenerate','continue'].includes(type) || !!this.confirmNext;
             if(plan?.next && plan.applied) {
                 const user=currentTurn(this.context().chat);
-                plan={...structuredClone(plan),next:false,standalone:!user,turn:user?this.turn():crypto.randomUUID(),input:user?.mes ?? null};
+                plan={...structuredClone(plan),next:false,standalone:!user,turn:user?this.turn():newUuid(),input:user?.mes ?? null};
                 this.store().draft=plan;this.store().plans[plan.turn]=structuredClone(plan);
             }
             if(mode==='manual') {
@@ -458,7 +459,7 @@ export class Workflow {
                 if(plan?.consumed && !replay)plan=null;
                 if(plan?.next) {
                     const user=currentTurn(this.context().chat);
-                    plan={...structuredClone(plan),next:false,standalone:!user,turn:user?this.turn():crypto.randomUUID(),input:user?.mes ?? null};
+                    plan={...structuredClone(plan),next:false,standalone:!user,turn:user?this.turn():newUuid(),input:user?.mes ?? null};
                     this.store().draft=plan;this.store().plans[plan.turn]=structuredClone(plan);
                 }
                 if(!plan)return;
@@ -611,7 +612,7 @@ export class Workflow {
         if(!source?.applied && !source?.plan && !actual)throw new Error('该记录没有可复用规划');
         if(mode==='snapshot' && !actual)throw new Error('此记录未保存实际正文快照');
         const original=source.applied || source.plan || {}, user=currentTurn(this.context().chat);
-        const plan={id:crypto.randomUUID(),sourceId:id,source:actual?.source || original.source || 'ai',
+        const plan={id:newUuid(),sourceId:id,source:actual?.source || original.source || 'ai',
             chat:this.chatKey(),world:this.settings().world,turn:user?this.turn():null,input:user?.mes ?? null,next:!user,
             selected:structuredClone(actual?.selected || original.selected),discovery:actual?.discovery ?? original.discovery ?? '',raw:source.raw || '',
             original:structuredClone(source.parsed || original.original),plannerModel:actual?.plannerModel || source.request?.plannerModelId || original.plannerModel || null,revision:0,applied:false,consumed:false,reuseMode:mode};

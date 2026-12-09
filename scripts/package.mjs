@@ -13,6 +13,7 @@ await include('pack-manager.js');
 await include('analysis-modules.js');
 await include('analysis-settings.js');
 await include('material-settings.js');
+await include('browser-compat.js');
 await include('text-stats.js');
 await include('selected-entry.js');
 await include('injection.js');

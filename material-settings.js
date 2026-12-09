@@ -1,4 +1,4 @@
-import { element as el, action, editDialog, insertionFields, insertionValues, insertionSummary } from './editor.js';
+import { element as el, action, editDialog, insertionFields, insertionValues, insertionSummary, copyTextWithFeedback } from './editor.js';
 import { generationModel, resolveSkills } from './model-versions.js';
 
 export function plannerCatalogText(material) {
@@ -38,13 +38,13 @@ export function installMaterialSettings(root,context,settings,flow,notify) {
         const chat=flow.chatKey(),world=settings().world,model=await generationModel(context);
         const material=await flow.plannerMaterial(model,settings().modelTags || []);
         if(chat!==flow.chatKey() || world!==settings().world)throw new Error('聊天或素材来源已变化，请重试');
-        await navigator.clipboard.writeText(plannerCatalogText(material));notify(`已复制 ${material.catalog.reasoning.length+material.catalog.spark.length} 项 Planner 候选`);
+        await copyTextWithFeedback(context,plannerCatalogText(material),notify,`已复制 ${material.catalog.reasoning.length+material.catalog.spark.length} 项 Planner 候选`);
     });flat.dataset.catalogExport='planner';flat.title='按实际 Planner 自主候选编号，仅分 Reasoning Skill、Spark 两组';body.append(flat);
     const grouped=button('复制分类素材目录',async()=>{
         const chat=flow.chatKey(),world=settings().world,model=await generationModel(context);
         const skills=resolveSkills(await flow.candidateSkills(),model.modelId,settings().modelTags || []);
         if(chat!==flow.chatKey() || world!==settings().world)throw new Error('聊天或素材来源已变化，请重试');
-        await navigator.clipboard.writeText(categorizedCatalogText(skills,flow.packState?.packs || []));notify(`已复制 ${skills.length} 项素材的标题与启用条件`);
+        await copyTextWithFeedback(context,categorizedCatalogText(skills,flow.packState?.packs || []),notify,`已复制 ${skills.length} 项素材的标题与启用条件`);
     });grouped.dataset.catalogExport='categorized';grouped.title='按创作包、类型、分类整理';body.append(grouped);
     root.querySelector('[data-page=settings]').append(panel);
     function render(){for(const [type,summary] of defaults)summary.textContent=insertionSummary(settings().insertionDefaults?.[type]);}

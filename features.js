@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { showRunDiagnostics } from './run-diagnostics.js';
 import { installModelSettings } from './model-settings.js';
 import { installAnalysisSettings } from './analysis-settings.js';
@@ -5,7 +6,7 @@ import { KEY } from './core.js';
 import { installPackManager } from './pack-manager.js';
 import { installChannelSettings } from './channel-settings.js';
 import { historySummary, hasHistorySnapshot } from './history-view.js';
-import { action, editDialog } from './editor.js';
+import { action, editDialog, copyTextWithFeedback } from './editor.js';
 import { installLibrary } from './library.js';
 import { showInjection as showInjectionPage } from './injection-viewer.js';
 import { readingText } from './ui.js';
@@ -57,7 +58,7 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
     }),button('新建分析结果条目',async()=>{
         const name=(await context().Popup.show.input('新建分析结果条目','标题','本轮分析'))?.trim(); if(!name) return;
         const api=await world.api(); let id;
-        await world.mutate(data=>{const entry=api.createWorldInfoEntry(settings().world,data);id=crypto.randomUUID();Object.assign(entry,{comment:name,content:'',disable:true,position:4,role:0,depth:0,order:100,probability:100,useProbability:true,[KEY]:{owner:KEY,kind:'discovery',id}});});
+        await world.mutate(data=>{const entry=api.createWorldInfoEntry(settings().world,data);id=newUuid();Object.assign(entry,{comment:name,content:'',disable:true,position:4,role:0,depth:0,order:100,probability:100,useProbability:true,[KEY]:{owner:KEY,kind:'discovery',id}});});
         settings().discoveryId=id;save();await refresh();
     }));
     const backup=el('details',undefined,'spark-card spark-fold');backup.append(el('summary','备份与恢复'));
@@ -94,7 +95,7 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
             const summary=el('summary'),heading=el('span',undefined,'spark-history-heading');heading.append(el('strong',info.title),el('time',info.time));
             summary.append(heading,el('span',info.summary,'spark-history-summary'),el('small',`Reasoning Skill ${selection.reasoning.length} · 火花 ${selection.spark.length} · ${status}`));card.append(summary);
             const body=el('div',undefined,'spark-fold-body'),actions=el('div',undefined,'spark-text-actions');
-            if(hasSnapshot)actions.append(button('查看装配快照',()=>showInjection(actual)),button('复制本轮装配内容',async()=>{await navigator.clipboard.writeText(injectionText(actual));notify('已复制本轮装配内容（按快照顺序）');}));
+            if(hasSnapshot)actions.append(button('查看装配快照',()=>showInjection(actual)),button('复制本轮装配内容',()=>copyTextWithFeedback(context,injectionText(actual),notify,'已复制本轮装配内容（按快照顺序）')));
             if(Array.isArray(selection.reasoning) && Array.isArray(selection.spark) && (plan || actual?.selected))actions.append(button('复用方案',async()=>{
                 const options=[['latest','使用最新素材']];if(hasSnapshot)options.push(['snapshot','使用历史快照']);
                 await dialog('复用方案',{mode:{label:hasSnapshot?'恢复为当前草稿后，可修改、应用并生成正文':'此记录没有实际正文快照，仅支持最新素材',value:'latest',options}},async values=>{

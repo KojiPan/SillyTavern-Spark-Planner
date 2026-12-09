@@ -1,5 +1,6 @@
+import { newUuid } from './browser-compat.js';
 import { moreMenu } from './ui.js';
-import { element as el, action, editDialog, readDialog } from './editor.js';
+import { element as el, action, editDialog, readDialog, copyTextWithFeedback } from './editor.js';
 import { enabledPackIds, preparePackImport } from './packs.js';
 import { exportPack, importPack, fromMarkdown } from './skill-pack.js';
 import { mergeImportedTags, generationModel, resolveSkills } from './model-versions.js';
@@ -33,7 +34,7 @@ export function installPackManager(root,context,settings,world,flow,refresh,noti
     }
     async function edit(existing) {
         if(!existing && !await initialize())return;
-        const pack=existing || {id:crypto.randomUUID(),name:'新创作包',description:'',categories:['未分类']};
+        const pack=existing || {id:newUuid(),name:'新创作包',description:'',categories:['未分类']};
         const bound=settings().world;
         await editDialog(context,{title:existing?'编辑创作包':'新建创作包',notify,fields:{name:{label:'包名称',required:true,value:pack.name},...(existing?{description:{label:'描述',type:'textarea',rows:3,value:pack.description}}:{})},submit:async v=>{
             if(bound!==settings().world)throw new Error('绑定世界书已变化，请重新创建');
@@ -46,14 +47,14 @@ export function installPackManager(root,context,settings,world,flow,refresh,noti
     actions.append(button('新建空创作包',()=>edit()),button('重命名 / 描述',()=>edit(requirePack())),button('复制可选火花目录',async()=>{
         const model=await generationModel(context);
         const text=resolveSkills(await flow.candidateSkills(),model.modelId,settings().modelTags || []).filter(s=>s.type==='spark').map(s=>`${s.title} — 启用条件：${s.recommendation || '按情境判断'}`).join('\n');
-        try{await navigator.clipboard.writeText(text);notify('可选火花目录已复制');}catch{await editDialog(context,{title:'火花目录（可手动复制）',readOnly:true,tokenTarget:'planner',fields:{text:{label:'火花目录',type:'textarea',value:text}}});}
+        await copyTextWithFeedback(context,text,notify,'可选火花目录已复制');
     }),button('导出所选包 ZIP',async()=>{
         const p=requirePack(), modules=(await world.analysisModules()).filter(m=>m.packId===p.id);
         download(`${p.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')}.zip`,exportPack(skills.filter(s=>s.packId===p.id),p.categories,settings().modelTags || [],p,modules),'application/zip');
     }),button('复制创作包',async()=>{
-        const p=requirePack(), copy={...p,id:crypto.randomUUID(),name:p.name+'（副本）'};
-        const modules=(await world.analysisModules()).filter(m=>m.packId===p.id).map(m=>({...m,id:crypto.randomUUID(),packId:copy.id}));
-        await world.importSkills(skills.filter(s=>s.packId===p.id).map(s=>({...s,id:crypto.randomUUID(),packId:copy.id})),undefined,false,copy,modules);
+        const p=requirePack(), copy={...p,id:newUuid(),name:p.name+'（副本）'};
+        const modules=(await world.analysisModules()).filter(m=>m.packId===p.id).map(m=>({...m,id:newUuid(),packId:copy.id}));
+        await world.importSkills(skills.filter(s=>s.packId===p.id).map(s=>({...s,id:newUuid(),packId:copy.id})),undefined,false,copy,modules);
         await refresh();library.browse(copy.id);showInfo();notify('创作包已复制，尚未启用；副本条目使用新 ID');
     }),button('删除创作包',async()=>{
         const p=requirePack(), count=skills.filter(s=>s.packId===p.id).length;
@@ -67,7 +68,7 @@ export function installPackManager(root,context,settings,world,flow,refresh,noti
         const file=upload.files[0];if(!file)return;if(!await initialize())return;if(file.size>10*1024*1024)throw new Error('导入文件超过 10MB');
         const parse=text=>SillyTavern.libs.yaml.parse(text);
         const records=/\.zip$/i.test(file.name)?importPack(new Uint8Array(await file.arrayBuffer()),parse):[fromMarkdown(await file.text(),parse)];
-        const rawPack=records.pack || records[0]?.pack || {id:crypto.randomUUID(),name:file.name.replace(/\.(zip|md)$/i,''),categories:records.categories || []};
+        const rawPack=records.pack || records[0]?.pack || {id:newUuid(),name:file.name.replace(/\.(zip|md)$/i,''),categories:records.categories || []};
         const worldName=settings().world, chat=flow.chatKey();
         const currentModules=await world.analysisModules();const latest=await world.reload(), current=await world.skills();
         const prepared=preparePackImport(rawPack,records,latest.data[KEY],[...current,...currentModules],undefined,records.analysisModules || []);

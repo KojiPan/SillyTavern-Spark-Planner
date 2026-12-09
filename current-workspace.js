@@ -1,4 +1,4 @@
-import { element as el, action, editDialog } from './editor.js';
+import { element as el, action, editDialog, copyTextWithFeedback } from './editor.js';
 import { readingText, setReadingText } from './ui.js';
 import { renderInjection } from './injection-viewer.js';
 import { KEY } from './core.js';
@@ -18,7 +18,7 @@ export function installCurrentWorkspace(root,context,settings,flow,refresh,notif
     for(const [value,text] of [['draft','当前草稿'],['actual','上次实际指导']]){const o=el('option',text);o.value=value;switcher.append(o);}
     let plan,record,preferred,view,lastPlan,materialsRevision=0;
     const binding=()=>JSON.stringify([flow.chatKey(),settings().world,flow.current()?.turn || flow.run?.turn || context().chat.findLast(m=>m.is_user)?.extra?.[KEY] || null]);
-    const copy=action('复制',async()=>{try{await navigator.clipboard.writeText(view.text);notify('已复制'+view.kind);}catch{notify('无法访问剪贴板，请选择指导原文复制',true);}});copy.dataset.copyGuidance='';
+    const copy=action('复制',()=>copyTextWithFeedback(context,view.text,notify,'已复制'+view.kind));copy.dataset.copyGuidance='';
     const edit=action('编辑',async()=>{
         const original=binding(),text=view?.text || '';
         await editDialog(context,{title:'本轮创作指导',size:'work',notify,fields:{text:{label:'本轮创作指导',type:'textarea',value:text}},submit:async values=>{
@@ -40,7 +40,7 @@ export function installCurrentWorkspace(root,context,settings,flow,refresh,notif
             const signature=JSON.stringify(snapshot);if(materialBody.dataset.signature===signature)return;
             const expanded=new Set([...materialBody.querySelectorAll('[data-material][open]')].map(n=>n.dataset.injectionIndex));
             materialBody.replaceChildren(el('p','预计注入 · 实际注入记录不可用','spark-hint'));materialBody.dataset.signature=signature;
-            renderInjection(materialBody,snapshot,{kind:'expected',notify});for(const d of materialBody.querySelectorAll('[data-material]'))d.open=expanded.has(d.dataset.injectionIndex);
+            renderInjection(materialBody,snapshot,{kind:'expected',notify,context});for(const d of materialBody.querySelectorAll('[data-material]'))d.open=expanded.has(d.dataset.injectionIndex);
             root.querySelector('[data-page=current]').scrollTop=scroll;
         }catch{if(revision===materialsRevision){materialBody.replaceChildren(el('p','预计材料暂不可用，请检查素材来源。','spark-hint'));delete materialBody.dataset.signature;}}
     }

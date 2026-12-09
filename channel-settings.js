@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { element as el, action, editDialog } from './editor.js';
 import { saveChannelKey, removeChannelKey, models, send, channelUrl, checkChannel } from './channels.js';
 import { ModelListLoader } from './model-list.js';
@@ -38,7 +39,7 @@ export function installChannelSettings(root,context,settings,notify){
         select.value=settings().channelId || '';
     }
     async function editChannel(existing){
-        const profile=structuredClone(existing || {id:crypto.randomUUID(),name:'Planner 渠道',url:'',model:'',temperature:.7,stream:false,effort:'',exclude:''});
+        const profile=structuredClone(existing || {id:newUuid(),name:'Planner 渠道',url:'',model:'',temperature:.7,stream:false,effort:'',exclude:''});
         const temporary=new Map();let retained,closed=false,epoch=0,testEpoch=0,debounce,loader,testController,modelStatus;
         let stageQueue=Promise.resolve();
         // New drafts can query/test via a temporary vault reference, without saving a channel.

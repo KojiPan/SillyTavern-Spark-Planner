@@ -1,3 +1,4 @@
+import { newUuid } from './browser-compat.js';
 import { generationModel } from './model-versions.js';
 // Counts Unicode code points, including punctuation, newlines and whitespace.
 export const characterCount = text => {
@@ -63,7 +64,7 @@ export async function measureTextTokens(text,context,target='generation') {
 
 export function installTextStats(input, context, { target = 'generation' } = {}) {
     const stats = document.createElement('small'); stats.className = 'spark-text-stats extension_token_counter';
-    stats.id = `spark-stats-${crypto.randomUUID()}`;
+    stats.id = `spark-stats-${newUuid()}`;
     input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'),stats.id].filter(Boolean).join(' '));
     input.after(stats);
     let timer, revision = 0, disposed = false, running = false, pending = false;

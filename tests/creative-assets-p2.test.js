@@ -7,6 +7,7 @@ import { insertionTag } from '../editor.js';
 import { Worldbook } from '../worldbook.js';
 import { bindMaterialChip, matchesMaterialFilters, selectVisibleMaterials, controlPalette } from '../ui.js';
 import { plannerCatalogText, categorizedCatalogText } from '../material-settings.js';
+import { webcrypto } from 'node:crypto';
 
 function fixture(mode='auto') {
     let calls=0,model='base',raw='[reasoning skill:001][spark:001,002,003,004]GUIDANCE';
@@ -24,6 +25,18 @@ function fixture(mode='auto') {
     const lore=()=>{const l={chatLore:[]};flow.lore(l);return l.chatLore;};
     return {flow,c,config,skills,entries,world,state,intercept,lore,calls:()=>calls,model:v=>{model=v;},raw:v=>{raw=v;}};
 }
+
+test('manual drafting, turn IDs, policies, execution capture and Planner work without randomUUID',async()=>{
+    const original=Object.getOwnPropertyDescriptor(globalThis,'crypto');
+    Object.defineProperty(globalThis,'crypto',{configurable:true,value:{getRandomValues:bytes=>webcrypto.getRandomValues(bytes)}});
+    try{
+        const f=fixture('manual');f.flow.editDraft({selected:{reasoning:['r'],spark:['s0']},discovery:'HTTP 手写指导'});await f.flow.apply();
+        assert.equal(await f.intercept(),false);f.flow.captureGeneration();f.flow.finishGeneration(true);
+        for(const id of [f.flow.current().id,f.c.chat[0].extra[KEY],f.flow.store().history[0].id])assert.match(id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        assert.equal(f.flow.store().manualArrangement.discovery,'HTTP 手写指导');assert.equal(f.calls(),0);
+        f.config.runMode='auto';delete f.flow.store().runMode;f.flow.setPolicy('s0','required');await f.flow.plan();assert.equal(f.calls(),1);assert.ok(f.flow.current().selected.spark.includes('s0'));
+    }finally{Object.defineProperty(globalThis,'crypto',original);}
+});
 
 test('required/excluded are deterministic, frozen per request, and required materials do not consume autonomous caps',async()=>{
     const f=fixture();f.flow.setPolicy('s0','required');f.flow.setPolicy('s4','excluded');
