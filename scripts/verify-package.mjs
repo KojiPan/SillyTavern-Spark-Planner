@@ -15,5 +15,5 @@ for(const [file,bytes] of Object.entries(files)){
         assert.ok(files[target],`${file} -> ${ref}`);
     }
 }
-assert.equal(JSON.parse(strFromU8(files['spark-planner/manifest.json'])).version,'0.8.0');
+assert.equal(JSON.parse(strFromU8(files['spark-planner/manifest.json'])).version,manifest.version);
 console.log(`Verified ${Object.keys(files).length} package entries; runtime imports/CSS complete; personal/runtime data excluded.`);

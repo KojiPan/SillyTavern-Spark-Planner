@@ -1,4 +1,5 @@
 import { installTextTools } from './text-tools.js';
+import { syncControlColors } from './ui.js';
 // Shared native modal shell. Drafts live in controls until a successful save.
 export const element=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 export function action(text,run) {
@@ -6,7 +7,7 @@ export function action(text,run) {
     b.addEventListener('click',async()=>{if(b.disabled)return;b.disabled=true;try{await run();}finally{b.disabled=false;}});return b;
 }
 let modalCount=0, previousOverflow='';
-export async function editDialog(context,{title,fields,submit,notify=()=>{},label='保存',readOnly=false,large=false,size='auto',setup,tokenTarget='generation'}) {
+export async function editDialog(context,{title,fields,submit,notify=()=>{},label='保存',readOnly=false,large=false,size='auto',setup,tokenTarget='generation',stayOpen=false}) {
     const c=context(), form=element('div',undefined,'spark-feature-form');
     const header=element('header',undefined,'spark-editor-head'), heading=element('h3',title);
     const body=element('div',undefined,'spark-editor-body'), controls={}, rows={};
@@ -34,7 +35,7 @@ export async function editDialog(context,{title,fields,submit,notify=()=>{},labe
         if(input.type==='checkbox')input.checked=!!spec.value;else input.value=spec.value ?? '';
         input.dataset.field=key;controls[key]=input;rows[key]=row;
         if(readOnly){if(['INPUT','TEXTAREA'].includes(input.tagName) && input.type!=='checkbox')input.readOnly=true;else input.disabled=true;}
-        caption.append(input);row.append(caption);body.append(row);
+        if(input.type==='checkbox'){caption.classList.add('spark-checkbox-label');caption.prepend(input);}else caption.append(input);row.append(caption);body.append(row);
         if(spec.type==='textarea') {
             const target=spec.tokenTarget || (key==='recommendation'?'planner':tokenTarget);
             input.rows=spec.rows || 5;input.spellcheck=false;
@@ -62,7 +63,7 @@ export async function editDialog(context,{title,fields,submit,notify=()=>{},labe
         busy=true;popup.buttonControls.inert=true;header.inert=true;body.inert=true;
         try {
             if(!readOnly)for(const [key,input] of Object.entries(controls))if(!rows[key].hidden && !input.checkValidity()){input.reportValidity();throw new Error('请检查必填项和数值范围');}
-            await submit?.(values());return true;
+            await submit?.(values());baseline=JSON.stringify(values());return !stayOpen;
         } catch(e){error.textContent=e.message;notify(e.message,true);return false;}
         finally{busy=false;popup.buttonControls.inert=false;header.inert=false;body.inert=false;}
     }});
@@ -85,7 +86,7 @@ export async function editDialog(context,{title,fields,submit,notify=()=>{},labe
         popup.dlg.style.setProperty('--spark-editor-top',`${(v?.offsetTop || 0)+(work?height*.05:Math.max(height*.05,(height-actualHeight)/2))}px`);
         popup.dlg.style.setProperty('--spark-editor-left',`${(v?.offsetLeft || 0)+Math.max(12,(width-actualWidth)/2)}px`);
     };
-    popup.onOpen=resize;
+    popup.onOpen=()=>{resize();syncControlColors(popup.dlg);};
     const observer=new ResizeObserver(resize);observer.observe(popup.dlg);
     resize();window.visualViewport?.addEventListener('resize',resize);window.visualViewport?.addEventListener('scroll',resize);window.addEventListener('resize',resize);
     if(modalCount++===0){previousOverflow=document.body.style.overflow;document.body.style.overflow='hidden';}
@@ -120,3 +121,4 @@ export function insertionFields(native={}) {
 }
 export const insertionValues=v=>({position:Number(v.position),role:Number(v.role),depth:Number(v.depth),outletName:v.outletName,order:Number(v.order),probability:Number(v.probability),useProbability:true});
 export const insertionSummary=n=>Number(n?.position ?? 4)===4?`${['System','User','Assistant'][n?.role ?? 0]} D${n?.depth ?? 0}`:INSERT_POSITIONS.find(([v])=>Number(v)===Number(n?.position))?.[1] || '未设置';
+export const insertionTag=n=>n?.position==null?'':Number(n.position)===4?`${['sys','user','asst'][n.role ?? 0]}D${n.depth ?? 0}`:({'0':'↑Char','1':'↓Char','2':'↑AN','3':'↓AN','5':'↑Example','6':'↓Example','7':'Outlet'})[n.position] || '';

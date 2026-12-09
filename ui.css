@@ -7,6 +7,7 @@
     --spark-border: var(--SmartThemeBorderColor, #555);
     --spark-input: var(--black30a, #0003);
     --spark-gap: 12px;
+    --spark-surface: color-mix(in srgb, var(--spark-text) 5%, transparent);
     color: var(--spark-text); font-family: inherit; font-size: 14px; font-weight: 400; line-height: 1.5; text-align: left; text-shadow: none;
 }
 #spark-planner *, .spark-feature-dialog * { box-sizing: border-box; }
@@ -29,7 +30,8 @@
 #spark-planner .spark-button:hover, .spark-feature-dialog .spark-button:hover { background: var(--white10a, #fff1); }
 #spark-planner .spark-button:focus-visible, .spark-feature-dialog .spark-button:focus-visible,
 #spark-planner summary:focus-visible, .spark-feature-dialog summary:focus-visible { outline: 2px solid var(--spark-accent); outline-offset: 1px; }
-#spark-planner button.spark-primary, .spark-feature-dialog button.spark-primary { border-color: var(--spark-accent); background: color-mix(in srgb, var(--spark-accent) 12%, transparent); font-weight: 500; }
+#spark-planner button.spark-primary, .spark-feature-dialog button.spark-primary { border-color: transparent; background: var(--spark-control-fill,var(--spark-accent)); color: var(--spark-control-ink,#141414); font-weight: 500; }
+#spark-planner button.spark-primary:enabled:hover, .spark-feature-dialog button.spark-primary:enabled:hover { background: var(--spark-control-fill,var(--spark-accent)); opacity: .92; }
 #spark-planner button:disabled, .spark-feature-dialog button:disabled { opacity: .55; cursor: default; }
 #spark-planner .spark-danger, .spark-feature-dialog .spark-danger { color: var(--SmartThemeQuoteColor); }
 #spark-planner label, .spark-feature-dialog label { display: block; min-width: 0; margin: 0; font-size: 13px; font-weight: 400; }
@@ -41,10 +43,30 @@
 }
 #spark-planner input:focus-visible, #spark-planner select:focus-visible, #spark-planner textarea:focus-visible,
 .spark-feature-dialog input:focus-visible, .spark-feature-dialog select:focus-visible, .spark-feature-dialog textarea:focus-visible { outline: 2px solid var(--spark-accent); outline-offset: 1px; }
-#spark-planner input[type=checkbox], .spark-feature-dialog input[type=checkbox] { appearance: auto; width: 20px; height: 20px; flex: 0 0 20px; margin: 0; accent-color: var(--spark-accent); }
-#spark-planner .spark-inline-toggle, .spark-feature-dialog .spark-inline-toggle label,
-#spark-planner label.spark-toggle, #spark-planner label.spark-check { display: flex; align-items: center; gap: 8px; }
-#spark-planner .spark-inline-toggle, .spark-feature-dialog .spark-inline-toggle label { justify-content: space-between; }
+/* Own the entire checkbox drawing: host appearance and pseudo-elements cannot mix. */
+#spark-planner input[type=checkbox], .spark-feature-dialog input[type=checkbox] {
+    -webkit-appearance: none; appearance: none; position: relative; display: inline-grid; place-content: center;
+    width: 18px; min-width: 18px; height: 18px; min-height: 18px; flex: 0 0 18px; margin: 0; padding: 0;
+    border: 1px solid var(--spark-border); border-radius: 4px; background: transparent; color: var(--spark-control-ink, #141414);
+    outline: none; box-shadow: none; filter: none; transform: none; overflow: visible; cursor: pointer; vertical-align: middle;
+}
+#spark-planner input[type=checkbox]::before, .spark-feature-dialog input[type=checkbox]::before {
+    content: ''; display: block; position: static; width: 9px; height: 5px; margin: -2px 0 0;
+    border: solid currentColor; border-width: 0 0 2px 2px; background: none; box-shadow: none; clip-path: none;
+    transform: rotate(-45deg); transform-origin: center; transition: none; opacity: 0;
+}
+#spark-planner input[type=checkbox]::after, .spark-feature-dialog input[type=checkbox]::after { content: none; display: none; }
+#spark-planner input[type=checkbox]:is(:checked,:indeterminate), .spark-feature-dialog input[type=checkbox]:is(:checked,:indeterminate) { background: var(--spark-control-fill,var(--spark-accent)); border-color: transparent; }
+#spark-planner input[type=checkbox]:checked::before, .spark-feature-dialog input[type=checkbox]:checked::before { transform: rotate(-45deg); opacity: 1; }
+#spark-planner input[type=checkbox]:indeterminate::before, .spark-feature-dialog input[type=checkbox]:indeterminate::before { width: 9px; height: 2px; margin: 0; border: 0; background: currentColor; transform: none; opacity: 1; }
+#spark-planner input[type=checkbox]:disabled, .spark-feature-dialog input[type=checkbox]:disabled { opacity: .4; cursor: not-allowed; }
+#spark-planner input[type=checkbox]:focus-visible, .spark-feature-dialog input[type=checkbox]:focus-visible { outline: 2px solid var(--spark-accent); outline-offset: 3px; }
+#spark-planner label:has(> input[type=checkbox]), .spark-feature-dialog label:has(> input[type=checkbox]),
+#spark-planner .spark-inline-toggle, .spark-feature-dialog .spark-inline-toggle label { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-height: 36px; }
+#spark-planner input.spark-switch[type=checkbox], .spark-feature-dialog input.spark-switch[type=checkbox] { width: 36px; min-width: 36px; height: 22px; min-height: 22px; flex-basis: 36px; border-radius: 12px; background: var(--spark-input); }
+#spark-planner input.spark-switch[type=checkbox]::before, .spark-feature-dialog input.spark-switch[type=checkbox]::before { position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; margin: 0; border: 0; border-radius: 50%; background: var(--spark-muted); transform: none; opacity: 1; }
+#spark-planner input.spark-switch[type=checkbox]:checked, .spark-feature-dialog input.spark-switch[type=checkbox]:checked { background: var(--spark-control-fill,var(--spark-accent)); }
+#spark-planner input.spark-switch[type=checkbox]:checked::before, .spark-feature-dialog input.spark-switch[type=checkbox]:checked::before { transform: translateX(14px); background: var(--spark-control-ink,#141414); }
 #spark-planner textarea, .spark-feature-dialog textarea { resize: vertical; height: 180px; min-height: 100px; max-height: none; overflow: auto; field-sizing: fixed; white-space: pre-wrap; }
 .spark-feature-dialog textarea[data-field=recommendation] { height: 110px; }
 .spark-feature-dialog textarea[data-field=body], .spark-feature-dialog textarea[data-field=analysis] { height: 240px; }
@@ -58,7 +80,7 @@
 .spark-text-tool-actions { display: flex; gap: 2px; flex-wrap: wrap; }
 .spark-text-stats, #spark-planner .spark-text-stats { display: block; margin: 0; width: auto; font-size: 12px; text-align: right; color: var(--spark-muted); white-space: nowrap; }
 .spark-text-toolbar .spark-text-stats { margin-left: auto; }
-#spark-planner .spark-actions, #spark-planner .spark-compact-actions, #spark-planner .spark-text-actions, .spark-feature-dialog .spark-compact-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+#spark-planner .spark-actions, #spark-planner .spark-compact-actions, #spark-planner .spark-text-actions, .spark-feature-dialog .spark-compact-actions, .spark-feature-dialog .spark-text-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 #spark-planner .spark-section-title, .spark-content-heading { font-size: 14px; font-weight: 500; }
 .spark-content-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .spark-content-heading .spark-text-actions { margin-left: auto; }
@@ -88,20 +110,27 @@ dialog.popup.spark-dialog .popup-button-close { display: none !important; }
 #spark-planner details.spark-fold { border: 0; margin: 12px 0; min-width: 0; }
 #spark-planner summary, .spark-feature-dialog summary { cursor: pointer; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; min-height: 36px; padding: 8px 0; }
 #spark-planner .spark-fold-body { padding: 4px 0 8px; min-width: 0; }
-#spark-planner .spark-run-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; font-size: 12px; }
-#spark-planner .spark-run-bar label { display: flex; align-items: center; gap: 6px; }
-#spark-planner .spark-run-bar select { margin: 0; width: auto; font-size: 13px; }
-#spark-planner .spark-run-bar .spark-master { flex: 1 1 auto; }
-#spark-planner .spark-status { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--spark-muted); }
+#spark-planner .spark-run-bar { display: grid; gap: 4px; padding: 8px 12px; margin-bottom: 16px; background: var(--spark-surface); border-radius: 8px; }
+#spark-planner .spark-run-bar .spark-config-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; }
+#spark-planner .spark-run-bar .spark-config-row.spark-inherit-row { justify-content: flex-start; gap: 8px; font-size: 12px; color: var(--spark-muted); }
+#spark-planner .spark-mode-switch { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--spark-input); border-radius: 6px; }
+#spark-planner .spark-mode-switch button { padding: 5px 8px; min-height: 32px; font-size: 12px; white-space: nowrap; }
+#spark-planner .spark-mode-switch button[aria-pressed=true] { background: color-mix(in srgb,var(--spark-accent) 22%,transparent); color: var(--spark-accent); }
+
+#spark-planner .spark-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-size: 12px; color: var(--spark-muted); min-width: 0; }
+#spark-planner [data-draft-state] { color: var(--spark-accent); }
+#spark-planner .spark-status p { flex-basis: 100%; font-size: 12px; }
 #spark-planner .spark-status p { margin: 0; }
-#spark-planner .spark-run-footer { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--spark-border); background: var(--spark-bg); }
+#spark-planner .spark-run-footer { flex: 0 0 auto; display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding-top: 8px; border-top: 1px solid var(--spark-border); background: var(--spark-bg); }
+#spark-planner .spark-footer-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #spark-planner .spark-main-actions { flex: 1 1 auto; }
 #spark-planner .spark-main-actions:empty { display: none; }
 #spark-planner .spark-notice { position: absolute; right: 12px; bottom: 52px; max-width: calc(100% - 24px); z-index: 5; padding: 6px 10px; border-radius: 6px; background: var(--spark-bg); backdrop-filter: blur(12px); border: 1px solid var(--spark-border); font-size: 12px; pointer-events: none; }
-#spark-planner .spark-chips, #spark-planner .spark-selected-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+#spark-planner .spark-chips { display: grid; gap: 12px; min-width: 0; }
+#spark-planner .spark-selected-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; width: 100%; }
 #spark-planner .spark-selected-group { margin-bottom: 6px; }
 #spark-planner .spark-selected-group > strong { flex: 1 1 100%; font-size: 12px; color: var(--spark-muted); }
-#spark-planner button.spark-chip, #spark-planner span.spark-chip { display: inline-block; border: 1px solid var(--spark-border); border-radius: 6px; min-height: 34px; padding: 5px 8px; font-size: 12px; max-width: 100%; overflow-wrap: anywhere; touch-action: pan-y; user-select: none; -webkit-touch-callout: none; }
+#spark-planner button.spark-chip, #spark-planner span.spark-chip { display: inline-block; border: 0; border-radius: 6px; min-height: 34px; padding: 5px 8px; font-size: 13px; max-width: 100%; overflow-wrap: anywhere; touch-action: pan-y; user-select: none; -webkit-touch-callout: none; }
 #spark-planner .spark-selected-item { min-width: 0; max-width: 100%; }
 .spark-more-menu { position: relative; flex: 0 0 auto; margin: 0 !important; }
 .spark-more-menu > summary { list-style: none; display: inline-flex; align-items: center; padding: 6px 8px !important; min-height: 36px; font-weight: 400 !important; }
@@ -116,13 +145,14 @@ dialog.popup.spark-dialog .popup-button-close { display: none !important; }
 #spark-planner .spark-library-filters select { font-size: 13px; }
 #spark-planner .spark-library-searchbar { display: flex; align-items: center; gap: 6px; margin: 10px 0 6px; }
 #spark-planner .spark-library-searchbar input { flex: 1 1 auto; margin: 0; }
-#spark-planner [data-adjust-selection] { margin-left: auto; float: right; }
+#spark-planner [data-adjust-selection] { flex: 0 0 auto; margin-left: auto; }
+#spark-planner [data-selection-count] { margin-left: 4px; font-size: 12px; }
 #spark-planner .spark-library-row, .spark-choice-row { display: grid; grid-template-columns: 28px minmax(0,1fr) auto; align-items: center; gap: 8px; min-height: 46px; padding: 3px 0; }
 #spark-planner .spark-library-row + .spark-library-row, .spark-choice-row + .spark-choice-row { border-top: 1px solid color-mix(in srgb,var(--spark-border) 40%,transparent); }
 #spark-planner .spark-library-main, .spark-module-main { min-width: 0; }
 #spark-planner button.spark-title-button, .spark-feature-dialog button.spark-title-button { width: 100%; text-align: left; padding: 5px 0; min-height: 38px; font-weight: 400; font-size: 14px; }
 #spark-planner .spark-search-detail { display: block; font-size: 12px; color: var(--spark-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#spark-planner .spark-library-toggle { display: flex; align-items: center; margin: 0; }
+#spark-planner .spark-library-toggle { display: flex; align-items: center; justify-content: center; min-width: 36px; margin: 0; }
 #spark-planner .spark-library-toggle span { display: none; }
 #spark-planner .spark-category-items, #spark-planner [data-library-assets], #spark-planner [data-library-modules], .spark-selection-dialog .spark-category-items { overflow: visible; max-height: none; margin: 0; }
 #spark-planner [data-category-group] > summary { position: sticky; top: 0; z-index: 1; background: var(--spark-bg); }
@@ -134,10 +164,16 @@ dialog.popup.spark-dialog .popup-button-close { display: none !important; }
 #spark-planner .spark-module-state { display: block; margin: 0 0 0 28px; font-size: 12px; color: var(--spark-muted); }
 #spark-planner .spark-module-main .spark-module-state { grid-column: 2; margin: 0; }
 #spark-planner .spark-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; }
-#spark-planner .spark-setting-row > div { flex: 1; min-width: 0; }
+#spark-planner .spark-setting-row > :first-child { flex: 1; min-width: 0; }
+#spark-planner .spark-setting-row > span { display: grid; gap: 3px; }
+#spark-planner .spark-inline-controls { display: flex; align-items: center; flex: 0 0 auto; gap: 6px; }
+#spark-planner .spark-inline-controls input { width: 72px; margin: 0; }
 .spark-text-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-height: 3.2em; white-space: pre-wrap; font-size: 12px; color: var(--spark-muted); }
 /* Directory and history are simple reading rows, not stacked nested cards. */
-.spark-settings-group { margin-bottom: 20px; }
+.spark-settings-group { margin-bottom: 16px; }
+#spark-planner .spark-settings-list { padding: 0 12px; background: var(--spark-surface); border-radius: 8px; }
+#spark-planner .spark-settings-list > :not(:last-child) { border-bottom: 1px solid color-mix(in srgb,var(--spark-border) 45%,transparent); }
+#spark-planner .spark-settings-list > .spark-setting-row { padding: 10px 0; }
 #spark-planner .spark-settings-group h3, #spark-planner .spark-history-day h3 { font-size: 12px; color: var(--spark-muted); margin: 12px 0 4px; }
 #spark-planner button.spark-settings-entry { display: flex; justify-content: space-between; align-items: center; width: 100%; text-align: left; padding: 10px 0; }
 .spark-settings-entry > span:first-child { display: grid; gap: 3px; min-width: 0; }
@@ -205,3 +241,76 @@ dialog.popup.spark-feature-dialog.spark-work-dialog .popup-body { height: 100%; 
 #spark-planner-shortcut button { min-height: 36px; color: var(--SmartThemeBodyColor); background: transparent; border: 1px solid var(--SmartThemeBorderColor); border-radius: 6px; }
 @media(max-width:380px) { .spark-field-grid { grid-template-columns: minmax(0,1fr); gap: 0; } #spark-planner { padding-inline: 10px; } }
 @media(max-width:600px) { #spark-planner .spark-head { padding-bottom: 4px; } .spark-feature-dialog input:not([type=checkbox]), .spark-feature-dialog textarea, .spark-feature-dialog select { font-size: 16px; } }
+/* Material identity and compact operations share the host theme. */
+:is(#spark-planner, .spark-feature-dialog) [data-skill-type=reasoning] { --spark-type-color: color-mix(in srgb, #87acd0 65%, var(--spark-text)); }
+:is(#spark-planner, .spark-feature-dialog) [data-skill-type=spark] { --spark-type-color: color-mix(in srgb, #c6ad76 65%, var(--spark-text)); }
+:is(#spark-planner, .spark-feature-dialog) [data-skill-type] { color: var(--spark-type-color); }
+:is(#spark-planner, .spark-feature-dialog) [data-skill-type=reasoning]::before { content: '\f5dc'; font-family: 'Font Awesome 6 Free', 'Font Awesome 5 Free'; font-weight: 900; margin-inline-end: 5px; }
+:is(#spark-planner, .spark-feature-dialog) [data-skill-type=spark]::before { content: '\f0eb'; font-family: 'Font Awesome 6 Free', 'Font Awesome 5 Free'; font-weight: 900; margin-inline-end: 5px; }
+.spark-position-tag { display: inline-block; font-size: 11px; font-weight: 400; white-space: nowrap; margin-inline-start: 6px; color: var(--spark-muted); opacity: .85; }
+#spark-planner .spark-library-row { display: flex; gap: 8px; }
+.spark-library-row > .spark-library-main { flex: 1; min-width: 0; }
+.spark-library-row > .spark-check-hit { flex: 0 0 36px; }
+.spark-entry-edit { min-width: 36px; min-height: 36px; opacity: .55; }
+.spark-library-row:hover .spark-entry-edit, .spark-entry-edit:focus-visible { opacity: 1; }
+.spark-batch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; }
+.spark-batch-bar[hidden] { display: none; }
+.spark-selected-item { display: inline-flex; align-items: stretch; max-width: 100%; background: color-mix(in srgb,var(--spark-type-color,var(--spark-accent)) 12%,transparent); border-radius: 6px; }
+#spark-planner [data-selected-type=reasoning] { --spark-type-color: color-mix(in srgb,#87acd0 65%,var(--spark-text)); }
+#spark-planner [data-selected-type=spark] { --spark-type-color: color-mix(in srgb,#c6ad76 65%,var(--spark-text)); }
+#spark-planner .spark-selected-item button.spark-chip { flex: 1 1 auto; min-width: 0; text-align: left; overflow-wrap: anywhere; border-radius: 6px 0 0 6px; }
+#spark-planner button.spark-chip-remove { flex: 0 0 36px; width: 36px; min-width: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 0 6px 6px 0; color: var(--spark-muted); font-size: 15px; }
+.spark-choice-row { grid-template-columns: minmax(0,1fr) auto 36px; }
+.spark-choice-main { min-width: 0; }
+.spark-choice-main > small { display: block; font-size: 12px; overflow-wrap: anywhere; color: var(--spark-muted); }
+.spark-choice-row[data-mode=manual] { grid-template-columns: 36px minmax(0,1fr) 36px; }
+.spark-choice-row > [hidden] { display: none !important; }
+
+.spark-run-footer .spark-main-actions { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+#spark-planner .spark-run-footer button { white-space: nowrap; min-height: 36px; flex-shrink: 0; }
+.spark-module-main { flex: 1; min-width: 0; }
+#spark-planner button.spark-drag-handle { touch-action: none; cursor: grab; min-height: 36px; min-width: 36px; }
+.spark-dragging { opacity: .65; outline: 1px dashed var(--spark-border); }
+#spark-planner .spark-history-day > summary, #spark-planner .spark-history-record > summary, #spark-planner [data-run-details] > summary { list-style: none; position: relative; padding-left: 22px; cursor: pointer; }
+#spark-planner .spark-history-day > summary::before, #spark-planner .spark-history-record > summary::before, #spark-planner [data-run-details] > summary::before { content: '▸'; position: absolute; left: 4px; top: 12px; }
+#spark-planner .spark-history-day[open] > summary::before, #spark-planner .spark-history-record[open] > summary::before, #spark-planner [data-run-details][open] > summary::before { content: '▾'; }
+.spark-history-day > .spark-history-record { margin-left: 10px; }
+.spark-history-record > .spark-fold-body { margin: 0 0 12px 10px; padding-left: 12px; border-left: 1px solid var(--spark-border); }
+#spark-planner .spark-history-record[open] > summary { position: sticky; top: 0; z-index: 2; background: var(--spark-bg); }
+@media(max-width:600px) { .spark-run-footer .spark-main-actions > button { flex: 1 0 auto; } }
+#spark-planner button[data-skill-type], .spark-feature-dialog button[data-skill-type] { color: var(--spark-type-color); }
+#spark-planner .spark-module-row { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; }
+#spark-planner .spark-history-record [data-history-part] { margin-block: 8px; }
+#spark-planner .spark-history-record [data-history-part] > summary { list-style: none; }
+#spark-planner .spark-history-record [data-history-part] > summary::before { content: '▸'; display: inline-block; width: 18px; }
+#spark-planner .spark-history-record [data-history-part][open] > summary::before { content: '▾'; }
+#spark-planner .spark-history-record [data-history-part] > :not(summary) { margin-left: 18px; }
+#spark-planner .spark-history-day summary::-webkit-details-marker { display: none; }
+
+/* Selection browser: one search, compact filters, then the independently scrolling list. */
+:is(#spark-planner, .spark-feature-dialog) .spark-choice-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 10px 0; }
+:is(#spark-planner, .spark-feature-dialog) .spark-choice-filters select { margin: 0; font-size: 13px; }
+.spark-choice-packs { margin: 10px 0; }
+.spark-choice-packs > .spark-content-heading { margin-bottom: 4px; font-size: 12px; }
+.spark-pack-filter-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+:is(#spark-planner, .spark-feature-dialog) label.spark-pack-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; max-width: 100%; padding: 5px 8px; border-radius: 6px; background: var(--spark-input); cursor: pointer; }
+.spark-pack-filter span { min-width: 0; overflow-wrap: anywhere; }
+:is(#spark-planner, .spark-feature-dialog) label.spark-pack-filter[data-checked=true] { background: color-mix(in srgb,var(--spark-accent) 16%,transparent); }
+.spark-choice-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; padding: 6px 0; border-top: 1px solid var(--spark-border); }
+.spark-choice-toolbar .spark-text-actions { margin-left: auto; }
+.spark-choice-toolbar button, .spark-choice-packs .spark-text-actions button { font-size: 12px; white-space: nowrap; }
+.spark-choice-check, .spark-check-hit { display: flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; cursor: pointer; }
+.spark-selection-footer { flex: 0 0 auto; padding: 8px 12px; border-top: 1px solid var(--spark-border); color: var(--spark-muted); font-size: 12px; }
+.spark-selection-help { position: relative; margin: 0; }
+.spark-selection-help > summary { list-style: none; display: grid; place-content: center; width: 36px; min-height: 36px; padding: 0; border-radius: 50%; color: var(--spark-muted); }
+.spark-selection-help > summary::-webkit-details-marker { display: none; }
+.spark-selection-help > p { position: absolute; right: 0; z-index: 4; width: min(280px,70vw); padding: 10px; border: 1px solid var(--spark-border); border-radius: 6px; background: var(--spark-bg); font-size: 12px; }
+#spark-planner [data-guidance-workspace] { margin-top: 16px; padding-top: 12px; border-top: 1px solid color-mix(in srgb,var(--spark-border) 50%,transparent); }
+#spark-planner [data-guidance-reader] { padding: 10px 12px; margin: 6px 0 0; border-radius: 8px; background: var(--spark-surface); }
+#spark-planner [data-guidance-reader][data-empty=true] { color: var(--spark-muted); font-size: 13px; }
+#spark-planner [data-guidance-status] { font-size: 12px; }
+#spark-planner [data-pack-overview] { margin-bottom: 8px; }
+#spark-planner [data-pack-overview] p { flex: 1; min-width: 0; margin: 0; font-size: 12px; }
+#spark-planner [data-pack-overview] > button { flex: 0 0 auto; white-space: nowrap; }
+#spark-planner .spark-current-content > .spark-fold { margin-block: 6px; }
+@media(max-width:430px) { #spark-planner .spark-mode-switch button { padding-inline: 6px; } #spark-planner .spark-run-bar { padding-inline: 10px; } }

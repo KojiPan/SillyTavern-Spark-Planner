@@ -10,6 +10,9 @@ import { installLibrary } from './library.js';
 import { showInjection as showInjectionPage } from './injection-viewer.js';
 import { readingText } from './ui.js';
 import { enabledPackIds } from './packs.js';
+import { installMaterialSettings } from './material-settings.js';
+import { insertionTag } from './editor.js';
+import { injectionText } from './injection.js';
 
 const el=(tag,text,cls)=>{ const node=document.createElement(tag); if(text!==undefined) node.textContent=text; if(cls) node.className=cls; return node; };
 export function download(name,bytes,type='application/octet-stream') {
@@ -23,12 +26,13 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
     const dialog=(title,fields,submit,label='保存')=>editDialog(context,{title,fields,submit:async v=>{await submit(v);},label,notify});
     const modelSettings=installModelSettings(root,context,settings,flow,refresh,notify);
     const analysisSettings=installAnalysisSettings(root,context,settings,world,flow,refresh,notify);
+    const materialSettings=installMaterialSettings(root,context,settings,flow,notify);
     const library=installLibrary(root,context,settings,world,flow,notify,openNative,refresh);
     const packManager=installPackManager(root,context,settings,world,flow,refresh,notify,download,library);library.finalizeToolbar();
     const libraryPage=find('[data-page=library]'), tabs=el('div',undefined,'spark-compact-actions'), assets=el('div'), modules=el('div');
     tabs.dataset.libraryTabs='';
     assets.dataset.libraryAssets='';modules.dataset.libraryModules='';modules.hidden=true;
-    const list=find('[data-library-list]');assets.append(library.tools,list);
+    const list=find('[data-library-list]');assets.append(library.tools,library.batchBar,list);
     const analysisPanel=find('[data-analysis-manager]');analysisPanel.open=true;modules.append(analysisPanel);
     for(const [text,value] of [['Skill 与火花','assets'],['分析模块','modules']]){const b=button(text,()=>{assets.hidden=value!=='assets';modules.hidden=value!=='modules';for(const tab of tabs.children)tab.setAttribute('aria-selected',String(tab===b));});b.dataset.libraryTab=value;b.setAttribute('aria-selected',String(value==='assets'));tabs.append(b);}
     libraryPage.append(tabs,assets,modules);
@@ -68,26 +72,29 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
     const debug=el('pre');safetyBody.append(debug);safety.append(safetyBody);find('[data-page=settings]').append(safety);
     const retention=el('details',undefined,'spark-card spark-fold');retention.append(el('summary','历史保留与清理'));
     const retentionBody=el('div',undefined,'spark-fold-body'),limit=el('input');limit.type='number';limit.min='1';limit.max='500';limit.value=String(flow.historyLimit());limit.setAttribute('aria-label','历史保留条数');
-    retentionBody.append(el('p','默认保留最近 50 条规划 / 正文执行记录。新记录加入时按此上限保留；修改上限不会立即删除已有历史。','spark-hint'),limit,
-        button('保存历史保留上限',()=>{if(!limit.checkValidity())throw new Error('保留条数应为 1–500');settings().historyLimit=Number(limit.value);save();notify('保留规则已保存，将在新记录加入时执行');}),
-        button('清理当前聊天历史',async()=>{if(await confirm('清理当前聊天历史','将删除当前聊天保存的规划与执行快照，当前可编辑方案保留。')){flow.store().history=[];context().saveMetadataDebounced();renderHistory();}}));
+    const retentionRow=el('div',undefined,'spark-setting-row'),retentionCopy=el('span'),retentionControls=el('div',undefined,'spark-inline-controls');
+    retentionCopy.append(el('span','历史保留数量'),el('small','新记录加入时生效，保留 1–500 条'));
+    retentionControls.append(limit,button('保存',()=>{if(!limit.checkValidity())throw new Error('保留条数应为 1–500');settings().historyLimit=Number(limit.value);save();notify('保留规则已保存，将在新记录加入时执行');}));retentionRow.append(retentionCopy,retentionControls);
+    const cleanup=button('清理当前聊天历史',async()=>{if(await confirm('清理当前聊天历史','将删除当前聊天保存的规划与执行快照，当前可编辑方案保留。')){flow.store().history=[];context().saveMetadataDebounced();renderHistory();}});cleanup.classList.add('spark-danger');
+    retentionBody.append(retentionRow,cleanup);
     retention.append(retentionBody);find('[data-page=settings]').append(retention);
     function renderHistory() {
         const page=find('[data-page=history]'),scroll=page.scrollTop;
         const signature=JSON.stringify([flow.chatKey(),flow.historyLimit(),flow.store().history]);if(page.sparkSignature===signature)return;page.sparkSignature=signature;
-        const expanded=new Map([...page.querySelectorAll('[data-history-id]')].map(card=>[card.dataset.historyId,{open:card.open,debug:card.querySelector('[data-run-details]')?.open}]));
+        const expanded=new Map([...page.querySelectorAll('[data-history-id]')].map(card=>[card.dataset.historyId,{open:card.open,debug:card.querySelector('[data-run-details]')?.open,parts:Object.fromEntries([...card.querySelectorAll('[data-history-part]')].map(d=>[d.dataset.historyPart,d.open]))}]));
+        const days=new Map([...page.querySelectorAll('[data-history-day]')].map(d=>[d.dataset.historyDay,d.open]));
         page.replaceChildren(el('p',`当前聊天 · 保留最近 ${flow.historyLimit()} 条规划 / 正文执行记录`,'spark-hint'));
         const groups=new Map();
         for(const record of flow.store().history) {
             const actual=record.generation,plan=record.applied || record.plan,selection=actual?.selected || plan?.selected || {reasoning:[],spark:[]};
             const info=historySummary(record,context().chat),hasSnapshot=hasHistorySnapshot(record);
-            if(!groups.has(info.dayKey)){const group=el('section',undefined,'spark-history-day');group.append(el('h3',info.day));groups.set(info.dayKey,group);page.append(group);}
+            if(!groups.has(info.dayKey)){const group=el('details',undefined,'spark-fold spark-history-day');group.dataset.historyDay=info.dayKey;group.open=days.get(info.dayKey) ?? true;group.append(el('summary',info.day));groups.set(info.dayKey,group);page.append(group);}
             const status=({running:'规划中',applied:'已应用',review:'等待审核',requested:'已请求正文',succeeded:'生成成功',failed:'失败',cancelled:'已取消',interrupted:'已中断'})[record.status] || record.status || '未记录';
             const card=el('details',undefined,'spark-fold spark-history-record');card.dataset.historyId=record.id;
             const summary=el('summary'),heading=el('span',undefined,'spark-history-heading');heading.append(el('strong',info.title),el('time',info.time));
             summary.append(heading,el('span',info.summary,'spark-history-summary'),el('small',`Reasoning Skill ${selection.reasoning.length} · 火花 ${selection.spark.length} · ${status}`));card.append(summary);
             const body=el('div',undefined,'spark-fold-body'),actions=el('div',undefined,'spark-text-actions');
-            if(hasSnapshot)actions.append(button('查看装配快照',()=>showInjection(actual)));
+            if(hasSnapshot)actions.append(button('查看装配快照',()=>showInjection(actual)),button('复制本轮装配内容',async()=>{await navigator.clipboard.writeText(injectionText(actual));notify('已复制本轮装配内容（按快照顺序）');}));
             if(Array.isArray(selection.reasoning) && Array.isArray(selection.spark) && (plan || actual?.selected))actions.append(button('复用方案',async()=>{
                 const options=[['latest','使用最新素材']];if(hasSnapshot)options.push(['snapshot','使用历史快照']);
                 await dialog('复用方案',{mode:{label:hasSnapshot?'恢复为当前草稿后，可修改、应用并生成正文':'此记录没有实际正文快照，仅支持最新素材',value:'latest',options}},async values=>{
@@ -95,16 +102,19 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
                     await flow.reuse(record.id,values.mode);await refresh();find('[data-tab=current]').click();notify('已恢复为当前草稿，可修改、应用并生成正文');
                 },'复用为草稿');
             }));
-            body.append(el('strong',hasSnapshot?'装配素材':'规划选材'));
+            const materials=el('details',undefined,'spark-fold'),guidance=el('details',undefined,'spark-fold');materials.dataset.historyPart='materials';guidance.dataset.historyPart='guidance';materials.open=true;guidance.open=true;
+            materials.append(el('summary',hasSnapshot?'装配素材':'规划选材'));guidance.append(el('summary','最终创作指导'));
             const tags=el('div',undefined,'spark-chips');
-            if(hasSnapshot){for(const item of actual.items)if(item.kind!=='discovery')tags.append(el('span',item.title || item.id,'spark-chip'));}
+            if(hasSnapshot){for(const item of actual.items)if(item.kind!=='discovery'){
+                const tag=button(`${item.title || item.id}${insertionTag(item.entry)?' · '+insertionTag(item.entry):''}`,()=>editDialog(context,{title:item.title || '历史素材快照',readOnly:true,size:'work',fields:{body:{label:'当时装配正文',value:item.content}},notify}));tag.classList.add('spark-chip');tag.dataset.skillType=item.type || (item.kind==='ecot'?'reasoning':'spark');tags.append(tag);
+            }}
             else for(const [type,ids] of Object.entries(selection))for(const id of ids)tags.append(el('span',`${type==='reasoning'?'Reasoning Skill':'火花'} · ${id}`,'spark-chip'));
-            if(!tags.childNodes.length)tags.append(el('small','无素材'));body.append(tags,el('strong','最终创作指导'),readingText(actual?.discovery ?? plan?.discovery ?? record.parsed?.discovery ?? '无创作指导'),actions);
+            if(!tags.childNodes.length)tags.append(el('small','无素材'));materials.append(tags);guidance.append(readingText(actual?.discovery ?? plan?.discovery ?? record.parsed?.discovery ?? '无创作指导'));body.append(materials,guidance,actions);
             if(!hasSnapshot)body.append(el('p','此记录未保存实际正文快照，不能还原历史正文。','spark-hint'));
-            const debug=el('details');debug.dataset.runDetails='';debug.append(el('summary','运行详情'));
+            const debug=el('details',undefined,'spark-fold');debug.dataset.runDetails='';debug.append(el('summary','运行详情'));
             debug.append(button('本轮运行诊断',()=>showRunDiagnostics(context,record,notify,{editSkill:(id,version)=>library.editSkill({id},false,version)})));
             body.append(debug);card.append(body);groups.get(info.dayKey).append(card);
-            const previous=expanded.get(record.id);if(previous){card.open=previous.open;debug.open=previous.debug;}
+            const previous=expanded.get(record.id);if(previous){card.open=previous.open;debug.open=previous.debug;for(const d of [materials,guidance])d.open=previous.parts[d.dataset.historyPart] ?? true;}
         }
         if(!groups.size)page.append(el('p','当前聊天暂无规划记录。','spark-hint'));page.scrollTop=scroll;
     }
@@ -112,7 +122,7 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
         editSkill:(id,versionId)=>library.editSkill({id},false,versionId),
         renderHistory,
         async render(skills,carrierReady=true) {
-            if(carrierReady)await analysisSettings.render();library.render(skills);packManager.render(skills);renderHistory();channelSettings.render();await modelSettings.render();
+            materialSettings.render();if(carrierReady)await analysisSettings.render();library.render(skills);packManager.render(skills);renderHistory();channelSettings.render();await modelSettings.render();
             const active=flow.packState?enabledPackIds(flow.packState,flow.store()):new Set();
             overviewText.textContent=`当前聊天${Array.isArray(flow.store().enabledPackIds)?'独立组合':'继承全局'}：${flow.packState?.packs.filter(p=>active.has(p.id)).map(p=>p.name).join('、') || '未启用创作包'}`;
             discoverySelect.replaceChildren();

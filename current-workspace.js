@@ -31,7 +31,7 @@ export function installCurrentWorkspace(root,context,settings,flow,refresh,notif
     const materialBody=el('div',undefined,'spark-fold-body');materials.append(materialBody);place.after(materials);
     const draw=()=>{
         view=guidanceView(plan,record,preferred);switcher.hidden=!view.switchable;switcher.value=view.choice;
-        status.textContent=view.kind;setReadingText(reader,view.text || '本轮尚无创作指导，可点击编辑。');copy.disabled=!view.text;
+        status.textContent=view.kind;reader.dataset.empty=String(!view.text.trim());setReadingText(reader,view.text || '暂无创作指导，点击编辑添加。');copy.disabled=!view.text;
     };
     async function drawMaterials(){
         if(!materials.open)return;const revision=++materialsRevision,chat=flow.chatKey(),scroll=root.querySelector('[data-page=current]').scrollTop;

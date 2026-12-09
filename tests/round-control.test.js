@@ -66,17 +66,18 @@ test('manual new chat: selection/guidance/empty plans use no Planner; no duplica
     f.flow.finishGeneration(true);f.flow.clearDraft();await f.flow.apply();
     f.send('第三轮');await f.intercept().done;assert.equal(f.lore().length,0);assert.equal(f.calls(),0);
 });
-test('manual guidance only and no scheme on subsequent round never call Planner',async()=>{
+test('manual guidance inherits by default; disabling inheritance leaves subsequent round empty',async()=>{
     const f=fixture();f.flow.editDraft({discovery:'唯一指导'});await f.flow.apply();f.send('one');await f.intercept().done;
     assert.deepEqual(f.lore().map(e=>e.content),['唯一指导']);f.flow.finishGeneration(true);
-    f.send('two');await f.intercept().done;assert.equal(f.lore().length,0);assert.equal(f.calls(),0);
+    f.send('two');await f.intercept().done;assert.deepEqual(f.lore().map(e=>e.content),['唯一指导']);assert.equal(f.calls(),0);
+    f.flow.finishGeneration(true);f.flow.store().inheritManual=false;f.send('three');await f.intercept().done;assert.equal(f.lore().length,0);
 });
 test('manual native generate works even without a player message or planning history',async()=>{
     const f=fixture();f.flow.editDraft({discovery:'greeting guidance'});await f.flow.apply();
     await f.intercept().done;assert.deepEqual(f.lore().map(e=>e.content),['greeting guidance']);
     f.c.chat.push({is_user:false,mes:'greeting'});f.flow.finishGeneration(false);
     assert.equal(f.flow.current().generationFailed,true);await f.intercept('regenerate').done;assert.equal(f.calls(),0);
-    f.flow.finishGeneration(true);await f.intercept().done;assert.equal(f.lore().length,0);
+    f.flow.finishGeneration(true);await f.intercept().done;assert.deepEqual(f.lore().map(e=>e.content),['greeting guidance']);
 });
 test('unapplied changes block native send rather than silently using the applied copy',async()=>{
     const f=fixture();f.flow.editDraft({discovery:'old'});await f.flow.apply();f.flow.editDraft({discovery:'new'});f.send('input');

@@ -138,6 +138,25 @@ export class Worldbook {
                 (entry[KEY].kind === 'skill' && entry[KEY].id === id || entry[KEY].kind === 'ecot' && entry[KEY].skillId === id)) delete data.entries[uid];
         });
     }
+    async batchSkills(ids,patch) {
+        const api=await this.api(),name=this.settings().world;
+        return this.mutate(data=>{
+            const result={success:0,failures:[]};
+            for(const id of new Set(ids)) {
+                const entry=Object.values(data.entries).find(e=>e[KEY]?.owner===KEY && e[KEY].kind==='skill' && e[KEY].id===id);
+                if(!entry){result.failures.push('条目已删除');continue;}
+                const meta=entry[KEY],pack=data[KEY].packs.find(p=>p.id===(patch.packId || meta.packId));
+                if(!pack){result.failures.push(`${entry.comment}：目标包不存在`);continue;}
+                if(patch.native)Object.assign(entry,patch.native);
+                if(patch.packId)meta.packId=patch.packId;
+                if(patch.category)meta.category=patch.category;
+                pack.categories=[...new Set([...pack.categories,meta.category || '未分类'])];
+                result.success++;
+            }
+            this.syncEcotEntries(data,api,name);
+            return result;
+        },undefined,name);
+    }
     async category(source, target, packId) {
         return this.mutate(data => {
             const pack=data[KEY].packs.find(p=>p.id===(packId || data[KEY].packs[0].id));

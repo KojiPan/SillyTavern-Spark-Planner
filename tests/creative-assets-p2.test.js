@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { Workflow } from '../workflow.js';
 import { KEY, DEFAULT_PROMPTS } from '../core.js';
 import { assembleInjection, injectionText } from '../injection.js';
+import { insertionTag } from '../editor.js';
+import { Worldbook } from '../worldbook.js';
+import { bindMaterialChip, matchesMaterialFilters, selectVisibleMaterials, controlPalette } from '../ui.js';
+import { plannerCatalogText, categorizedCatalogText } from '../material-settings.js';
 
 function fixture(mode='auto') {
     let calls=0,model='base',raw='[reasoning skill:001][spark:001,002,003,004]GUIDANCE';
@@ -76,11 +80,86 @@ test('preview excludes tag-external text and uses frozen snapshot after live ass
     assert.deepEqual(assembleInjection({...f.flow.current(),entries:f.entries},f.state).items.map(i=>i.content),b.items.map(i=>i.content));
 });
 
-test('native body regenerate bypasses Planner; explicit replan executes it in the original native operation',async()=>{
+test('body generation reuses planning; explicit replan calls Planner before non-destructive generation',async()=>{
     const f=fixture();await f.intercept();f.flow.captureGeneration();f.flow.finishGeneration(true);
-    f.c.generate=async type=>{assert.equal(type,'regenerate');return f.intercept(type);};
+    f.c.generate=async type=>{assert.equal(type,'normal');return f.intercept(type);};
     await f.flow.generateWithPlan();assert.equal(f.calls(),1);f.flow.captureGeneration();f.flow.finishGeneration(true);
     await f.flow.generateWithPlan({replan:true});assert.equal(f.calls(),2);assert.equal(f.c.chat.length,1);
+});
+
+test('restart without planning cache replans before swipe; failure restores the entire reply and candidates',async()=>{
+    const f=fixture();const reply={is_user:false,mes:'existing',swipe_id:0,swipes:['existing','other'],extra:{custom:'keep'}};
+    f.c.chat.push(reply);const before=structuredClone(reply);
+    f.c.generate=async type=>{
+        assert.equal(type,'swipe');assert.equal(f.calls(),1);assert.equal(f.c.chat.length,2);
+        assert.equal(reply.mes,'existing');assert.deepEqual(reply.swipes,before.swipes);
+        assert.equal(await f.intercept(type),false);f.flow.captureGeneration();reply.mes='partial';throw new Error('mock failure');
+    };
+    await assert.rejects(f.flow.generateWithPlan({replan:true}),/mock failure/);
+    assert.deepEqual(reply,before);assert.equal(f.c.chat.length,2);
+});
+
+test('successful swipe appends a candidate; cancellation and chat switches retain original reply',async()=>{
+    for(const outcome of ['success','cancel','switch']) {
+        const f=fixture();await f.flow.plan();
+        const reply={is_user:false,mes:'old',swipe_id:0,swipes:['old'],extra:{x:1}};f.c.chat.push(reply);const before=structuredClone(reply);
+        f.c.generate=async type=>{
+            assert.equal(type,'swipe');await f.intercept(type);f.flow.captureGeneration();
+            if(outcome==='success'){reply.swipes.push('new');reply.mes='new';f.flow.finishGeneration(true);await f.flow.settleReply(true);}
+            else {
+                reply.mes='partial';f.flow.cancel({stop:false});
+                if(outcome==='switch'){f.c.chatId='other';f.c.chat=[{is_user:true,mes:'other chat'}];f.c.chatMetadata={};}
+                await f.flow.settleReply(false);
+            }
+        };
+        await f.flow.generateWithPlan();
+        if(outcome==='success'){assert.deepEqual(reply.swipes,['old','new']);assert.equal(reply.mes,'new');}
+        else assert.deepEqual(reply,before);
+        if(outcome==='switch')assert.deepEqual(f.c.chat,[{is_user:true,mes:'other chat'}]);
+    }
+});
+
+test('planning failure or changed target never launches body generation or removes existing reply',async()=>{
+    for(const outcome of ['failure','changed']) {
+        const f=fixture(),reply={is_user:false,mes:'keep',swipes:['keep'],swipe_id:0};f.c.chat.push(reply);
+        let generations=0;f.c.generate=async()=>{generations++;};
+        f.c.generateQuietPrompt=async()=>{if(outcome==='failure')throw new Error('planner failed');reply.mes='user edit';return '[reasoning skill:][spark:]';};
+        await assert.rejects(f.flow.generateWithPlan({replan:true}));assert.equal(generations,0);assert.equal(f.c.chat.length,2);
+        assert.equal(reply.mes,outcome==='failure'?'keep':'user edit');
+    }
+    const f=fixture();f.c.chat.push({is_user:false,mes:'one'},{is_user:false,mes:'two'});
+    await assert.rejects(f.flow.generateWithPlan({replan:true}),/目标回复不唯一/);assert.equal(f.calls(),0);
+});
+
+test('manual mode, guidance and deselection survive reload; invalid references are pruned on next turn',async()=>{
+    const f=fixture();f.flow.setMode('manual');f.flow.editDraft({selected:{reasoning:['r'],spark:['s0']},discovery:'handwritten'});
+    await f.flow.apply();await f.intercept();const snapshot=structuredClone(f.flow.active);
+    f.flow.editDraft({selected:{reasoning:['r'],spark:[]}});
+    assert.deepEqual(f.flow.active,snapshot);assert.ok(f.skills.every(s=>s.enabled));
+    f.flow.finishGeneration(true);f.flow.setMode('auto');assert.equal(f.flow.store().manualArrangement.discovery,'handwritten');f.flow.setMode('manual');
+    assert.deepEqual(f.flow.current().selected,{reasoning:['r'],spark:[]});await f.flow.apply();await f.intercept();f.flow.finishGeneration(true);
+    f.c.chat.push({is_user:true,mes:'next'});f.skills[0].enabled=false;f.entries[0][KEY].enabled=false;
+    const reloaded=new Workflow(()=>f.c,()=>f.config,f.world);
+    assert.equal(reloaded.mode(),'manual');let aborted=false;await reloaded.intercept([],1,()=>{aborted=true;},'normal');
+    assert.equal(aborted,false);assert.deepEqual(reloaded.current().selected,{reasoning:[],spark:[]});assert.equal(reloaded.current().discovery,'handwritten');assert.equal(f.calls(),0);
+    f.c.chatMetadata={};assert.equal(reloaded.mode(),'auto');assert.equal(reloaded.store().manualArrangement,undefined);
+});
+
+test('old manual drafts migrate without resetting assets; invalid next-round selections do not abort generation',async()=>{
+    const f=fixture('manual');f.flow.editDraft({selected:{reasoning:['r'],spark:['s0']},discovery:'old manual'});await f.flow.apply();
+    delete f.flow.store().manualArrangement;f.flow.recoverInterrupted();assert.equal(f.flow.store().manualArrangement.discovery,'old manual');
+    f.skills[0].enabled=false;f.entries[0][KEY].enabled=false;
+    assert.equal(await f.intercept(),false);assert.deepEqual(f.flow.current().selected,{reasoning:[],spark:['s0']});assert.equal(f.calls(),0);
+    assert.deepEqual(f.flow.store().manualArrangement.selected,{reasoning:[],spark:['s0']});
+});
+
+test('new input during planning is preserved by launch validation; host target changes abort before assembly',async()=>{
+    const f=fixture();let calls=0;f.c.generate=async()=>{calls++;};
+    await assert.rejects(f.flow.generateWithPlan({replan:true,validateTarget:()=>{throw new Error('new input');}}),/new input/);
+    assert.equal(calls,0);assert.ok(f.flow.current());
+    const reply={is_user:false,mes:'old'};f.c.chat.push(reply);
+    f.c.generate=async type=>{f.c.chatId='different';f.c.chatMetadata={};assert.equal(await f.intercept(type),true);await f.flow.settleReply(false);};
+    await f.flow.generateWithPlan();assert.equal(reply.mes,'old');assert.equal(reply.swipes,undefined);
 });
 
 test('retention only trims on insertion; cancellation is recorded and newer in-flight policies survive earlier success',async()=>{
@@ -94,11 +173,31 @@ test('cost and injection previews do not create a draft or suppress the first au
     await f.intercept();assert.equal(f.calls(),1);
 });
 
-test('required and excluded policy also guards manual edits to an AI scheme before its first successful generation',async()=>{
+test('explicit deselection overrides old required selection; excluded materials remain forbidden',async()=>{
     const f=fixture();f.flow.setPolicy('r','required');f.flow.setPolicy('s4','excluded');await f.flow.plan({apply:false});
-    f.flow.editDraft({selected:{reasoning:[],spark:['s4']}});await f.flow.apply();assert.deepEqual(f.flow.current().selected,{reasoning:['r'],spark:[]});
+    f.flow.setPolicy('r','auto');f.flow.editDraft({selected:{reasoning:[],spark:[]}});await f.flow.apply();assert.deepEqual(f.flow.current().selected,{reasoning:[],spark:[]});
     await f.intercept('regenerate');f.flow.captureGeneration();f.flow.finishGeneration(true);
     f.flow.editDraft({selected:{reasoning:[],spark:[]}});await f.flow.apply();assert.deepEqual(f.flow.current().selected,{reasoning:[],spark:[]});
+});
+
+test('three-state policy immediately adjusts the current draft and preserves library enable flags',async()=>{
+    const f=fixture();await f.flow.plan();
+    f.flow.setTurnPolicy('s4','required','spark');assert.ok(f.flow.current().selected.spark.includes('s4'));
+    await f.flow.apply();assert.ok(f.flow.current().selected.spark.includes('s4'));
+    f.flow.setTurnPolicy('s4','excluded','spark');assert.ok(!f.flow.current().selected.spark.includes('s4'));
+    await f.flow.apply();assert.ok(!f.flow.current().selected.spark.includes('s4'));
+    assert.ok(f.skills.every(s=>s.enabled));assert.equal(f.flow.policies().s4,'excluded');
+    f.flow.setTurnPolicy('r','required','reasoning');f.flow.setTurnPolicy('r','auto','reasoning');
+    f.flow.editDraft({selected:{reasoning:[],spark:[]}});await f.flow.apply();assert.deepEqual(f.flow.current().selected,{reasoning:[],spark:[]});
+});
+
+test('historical snapshot policy may remove or restore included items but cannot add absent materials',async()=>{
+    const f=fixture();await f.intercept();f.flow.captureGeneration();f.flow.finishGeneration(true);
+    const record=f.flow.store().history[0],before=structuredClone(record);await f.flow.reuse(record.id,'snapshot');
+    f.flow.setTurnPolicy('r','excluded','reasoning');await f.flow.apply();assert.ok(!(await f.flow.previewInjection()).items.some(i=>i.id==='r'));
+    f.flow.setTurnPolicy('r','required','reasoning');await f.flow.apply();assert.ok((await f.flow.previewInjection()).items.some(i=>i.id==='r'));
+    assert.throws(()=>f.flow.setTurnPolicy('s4','required','spark'),/历史快照不包含/);assert.equal(f.flow.policies().s4,undefined);
+    assert.deepEqual(record,before);
 });
 
 test('historically empty guidance retains its insertion template for later editing and snapshot selection cannot introduce absent materials',async()=>{
@@ -113,4 +212,74 @@ test('late historical restore cannot overwrite a draft in another chat',async()=
     let finish;f.world.entries=()=>new Promise(r=>{finish=r;});const reuse=f.flow.reuse(id);
     while(!finish)await new Promise(r=>setImmediate(r));f.c.chatId='b';f.c.chatMetadata={};f.flow.editDraft({discovery:'B'});finish([]);
     await assert.rejects(reuse,/聊天、绑定或草稿已变化/);assert.equal(f.flow.current().discovery,'B');
+});
+
+test('placement badges distinguish missing configuration from explicit depth zero',()=>{
+    assert.equal(insertionTag(), '');assert.equal(insertionTag({}), '');
+    assert.equal(insertionTag({position:4,role:0,depth:0}),'sysD0');
+    assert.equal(insertionTag({position:4,role:1,depth:1}),'userD1');
+    assert.equal(insertionTag({position:0}),'↑Char');assert.equal(insertionTag({position:99}),'');
+});
+
+test('chip click only reads; only its independent remove button deselects; gestures never also remove',t=>{
+    t.mock.timers.enable({apis:['setTimeout']});
+    const button=new EventTarget(),page=new EventTarget();button.closest=()=>page;
+    const remove=new EventTarget();let removed=0,edited=0,viewed=0;const dispose=bindMaterialChip(button,remove,{view:()=>viewed++,edit:()=>edited++,deselect:()=>removed++});
+    const fire=(type,props={})=>{const event=new Event(type,{cancelable:true});Object.assign(event,{isPrimary:true,button:0,clientX:0,clientY:0,...props});button.dispatchEvent(event);};
+    fire('pointerdown',{pointerType:'mouse'});fire('pointerup');fire('click');assert.equal(viewed,1);assert.equal(removed,0);
+    fire('contextmenu');fire('click');assert.equal(edited,1);assert.equal(viewed,1);assert.equal(removed,0);
+    fire('pointerdown',{pointerType:'touch'});t.mock.timers.tick(551);fire('pointerup');fire('click');assert.equal(edited,2);assert.equal(viewed,1);assert.equal(removed,0);
+    fire('pointerdown',{pointerType:'touch'});page.dispatchEvent(new Event('scroll'));t.mock.timers.tick(551);fire('pointerup');fire('click');assert.equal(edited,2);assert.equal(viewed,1);
+    fire('pointerdown',{pointerType:'touch'});fire('pointermove',{clientY:30});t.mock.timers.tick(551);fire('pointerup');fire('click');assert.equal(viewed,1);assert.equal(removed,0);
+    remove.dispatchEvent(new Event('click'));assert.equal(removed,1);
+    fire('pointerdown',{pointerType:'mouse'});fire('pointerup');fire('click');assert.equal(viewed,2);assert.equal(removed,1);dispose();
+});
+
+test('pack/type/position/search filtering and visible bulk selection preserve hidden choices and configuration',()=>{
+    const selected={reasoning:['hidden-r'],spark:['hidden-s','visible-s']},before=structuredClone(selected);
+    const config={enabledPackIds:['one','two'],selectionPolicy:{'hidden-s':'required'}},original=structuredClone(config),packIds=new Set(['one','two']);
+    const items=[{id:'new-r',type:'reasoning',position:'4',packId:'one',search:'match method'},{id:'visible-s',type:'spark',position:'4',packId:'two',search:'match spark'},{id:'hidden-s',type:'spark',position:'0',packId:'three',search:'other'},{id:'unavailable',type:'spark',position:'4',packId:'two',search:'match disabled',unavailable:true}];
+    const visible=items.filter(item=>matchesMaterialFilters(item,{query:'match',position:'4',packIds}));
+    assert.deepEqual(visible.map(i=>i.id),['new-r','visible-s','unavailable']);
+    assert.deepEqual(selectVisibleMaterials(selected,visible,true),{reasoning:['hidden-r','new-r'],spark:['hidden-s','visible-s']});
+    assert.deepEqual(selectVisibleMaterials(selected,visible,false),{reasoning:['hidden-r'],spark:['hidden-s']});
+    assert.deepEqual(items.filter(item=>matchesMaterialFilters(item,{packIds:new Set(['two']),type:'spark'})).map(i=>i.id),['visible-s','unavailable']);
+    assert.equal(items.filter(item=>matchesMaterialFilters(item,{packIds:new Set()})).length,0);
+    assert.equal(items.filter(item=>matchesMaterialFilters(item)).length,4);
+    assert.deepEqual(selected,before);assert.deepEqual(config,original);assert.deepEqual([...packIds],['one','two']);
+});
+
+test('flat Planner copy uses real filtered numbering/order and retains full conditions without bodies or group hierarchy',async()=>{
+    const f=fixture();f.flow.setPolicy('s1','required');f.flow.setPolicy('s3','excluded');f.skills[5].enabled=false;
+    f.skills[1].recommendation='完整条件\n第二行'.repeat(100);const before=structuredClone(f.c.chatMetadata);
+    const material=await f.flow.plannerMaterial({modelId:'base'},f.config.modelTags),text=plannerCatalogText(material);
+    assert.deepEqual(material.catalog.spark.map(s=>s.id),['s0','s2']);
+    assert.ok(text.includes('001. 火花0'));assert.ok(text.includes('002. 火花2'));assert.ok(text.includes(f.skills[1].recommendation));
+    assert.ok(!text.includes('火花1'));assert.ok(!text.includes('火花3'));assert.ok(!text.includes('火花4'));
+    assert.deepEqual(text.match(/^## .+$/gm),['## Reasoning Skill','## Spark']);assert.ok(!text.includes('###'));assert.ok(!text.includes('S0'));assert.ok(!text.includes('packId'));
+    assert.deepEqual(f.c.chatMetadata,before);assert.equal(f.calls(),0);
+    const grouped=categorizedCatalogText(f.skills,f.state.packs);assert.ok(grouped.includes('## 包'));assert.ok(grouped.includes('### Spark'));assert.ok(grouped.includes('#### 未分类'));
+    f.skills[1].versions=[{id:'special-only',tagId:'special',body:'PRIVATE_VERSION_BODY',recommendation:'仅当前适配版本的完整条件'}];
+    f.state.packs.push({id:'off',name:'未启用包',categories:[]});f.skills.push({id:'off-skill',type:'spark',title:'不应导出',body:'PRIVATE_PACK_BODY',enabled:true,packId:'off'});
+    const base=await f.flow.plannerMaterial({modelId:'base'},f.config.modelTags);assert.deepEqual(base.catalog.spark.map(s=>s.id),['s2']);
+    const special=await f.flow.plannerMaterial({modelId:'special'},f.config.modelTags),adapted=plannerCatalogText(special);
+    assert.deepEqual(special.catalog.spark.map(s=>s.id),['s0','s2']);assert.ok(adapted.includes('仅当前适配版本的完整条件'));assert.ok(!adapted.includes('PRIVATE_'));assert.ok(!adapted.includes('不应导出'));
+});
+
+test('checkbox palette removes translucent fill and picks contrasting ink for dark and light theme accents',()=>{
+    assert.deepEqual(controlPalette('rgba(20, 40, 70, 0.5)'),{fill:'rgb(20 40 70)',ink:'#fff'});
+    assert.deepEqual(controlPalette('rgb(230, 210, 170)'),{fill:'rgb(230 210 170)',ink:'#000'});
+    assert.equal(controlPalette('color(srgb 0.1 0.2 0.3)').ink,'#fff');
+});
+
+test('bulk move and placement preserve stable identity, content, conditions, versions and unrelated native fields',async()=>{
+    const meta={owner:KEY,kind:'skill',id:'stable',type:'spark',packId:'one',category:'old',recommendation:'condition',enabled:false,versions:[{id:'v',tagId:null,body:'body',recommendation:'condition'}]};
+    const entry={uid:7,comment:'title',content:'body',disable:true,order:89,probability:75,position:4,depth:2,role:0,unknown:'keep',[KEY]:structuredClone(meta)};
+    const data={entries:{7:entry},[KEY]:{packs:[{id:'one',categories:['old']},{id:'two',categories:[]}]}};
+    const world=new Worldbook(()=>({}),()=>({world:'book'}));world.api=async()=>({});world.mutate=async fn=>fn(data);
+    const result=await world.batchSkills(['stable','missing'],{packId:'two',category:'new'});
+    assert.equal(result.success,1);assert.equal(result.failures.length,1);
+    assert.deepEqual(entry[KEY],{...meta,packId:'two',category:'new'});assert.equal(entry.content,'body');assert.equal(entry.unknown,'keep');
+    await world.batchSkills(['stable'],{native:{position:4,role:1,depth:3,outletName:''}});
+    assert.equal(entry.depth,3);assert.equal(entry.role,1);assert.equal(entry.order,89);assert.equal(entry.probability,75);assert.equal(entry[KEY].enabled,false);
 });

@@ -1,4 +1,37 @@
+import { selectedEntryActions } from './selected-entry.js';
 // Small shared UI primitives; colors remain entirely owned by the Tavern theme.
+export function bindMaterialChip(chip,remove,{view,edit,deselect}) {
+    const dispose=selectedEntryActions(chip,{view,edit});
+    const cancel=event=>{event.stopPropagation();void deselect();};
+    remove.addEventListener('click',cancel);
+    return ()=>{dispose();remove.removeEventListener('click',cancel);};
+}
+export function matchesMaterialFilters(item,{query='',type='',position='',packIds=null}={}) {
+    return (!query || item.search.includes(query)) && (!type || item.type===type) && (!position || String(item.position)===position) && (packIds===null || packIds.has(item.packId));
+}
+export function selectVisibleMaterials(selected,visible,select) {
+    const result=structuredClone(selected);
+    for(const item of visible) {
+        result[item.type]=result[item.type].filter(id=>id!==item.id);
+        if(select && !item.unavailable)result[item.type].push(item.id);
+    }
+    return result;
+}
+export function controlPalette(color) {
+    const channels=String(color).match(/[\d.]+/g)?.slice(0,3).map(Number);
+    if(!channels || channels.length!==3)return {fill:color,ink:'#141414'};
+    const rgb=channels.map(n=>Math.max(0,Math.min(255,n*(String(color).startsWith('color(srgb ')?255:1))));
+    const linear=rgb.map(n=>{const c=n/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});
+    const luminance=linear[0]*.2126+linear[1]*.7152+linear[2]*.0722;
+    return {fill:`rgb(${rgb.join(' ')})`,ink:luminance>.179?'#000':'#fff'};
+}
+export function syncControlColors(root) {
+    if(!root?.isConnected)return;
+    let probe=root.querySelector(':scope > [data-control-probe]');
+    if(!probe){probe=document.createElement('span');probe.hidden=true;probe.dataset.controlProbe='';probe.style.color='var(--spark-accent)';root.append(probe);}
+    const palette=controlPalette(getComputedStyle(probe).color);
+    root.style.setProperty('--spark-control-fill',palette.fill);root.style.setProperty('--spark-control-ink',palette.ink);
+}
 export function moreMenu(label='更多'){
     const menu=document.createElement('details');menu.className='spark-more-menu';menu.dataset.moreMenu='';
     const summary=document.createElement('summary');summary.textContent=label;summary.setAttribute('aria-label',label);summary.setAttribute('aria-haspopup','menu');
