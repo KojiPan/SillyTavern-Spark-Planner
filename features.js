@@ -14,6 +14,7 @@ import { enabledPackIds } from './packs.js';
 import { installMaterialSettings } from './material-settings.js';
 import { insertionTag } from './editor.js';
 import { injectionText } from './injection.js';
+import { measureRender } from './render-performance.js';
 
 const el=(tag,text,cls)=>{ const node=document.createElement(tag); if(text!==undefined) node.textContent=text; if(cls) node.className=cls; return node; };
 export function download(name,bytes,type='application/octet-stream') {
@@ -35,7 +36,7 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
     assets.dataset.libraryAssets='';modules.dataset.libraryModules='';modules.hidden=true;
     const list=find('[data-library-list]');assets.append(library.tools,library.batchBar,list);
     const analysisPanel=find('[data-analysis-manager]');analysisPanel.open=true;modules.append(analysisPanel);
-    for(const [text,value] of [['Skill 与火花','assets'],['分析模块','modules']]){const b=button(text,()=>{assets.hidden=value!=='assets';modules.hidden=value!=='modules';for(const tab of tabs.children)tab.setAttribute('aria-selected',String(tab===b));});b.dataset.libraryTab=value;b.setAttribute('aria-selected',String(value==='assets'));tabs.append(b);}
+    for(const [text,value] of [['Skill 与火花','assets'],['分析模块','modules']]){const b=button(text,()=>{assets.hidden=value!=='assets';modules.hidden=value!=='modules';for(const tab of tabs.children)tab.setAttribute('aria-selected',String(tab===b));root.dispatchEvent(new Event('spark-library-page'));});b.dataset.libraryTab=value;b.setAttribute('aria-selected',String(value==='assets'));tabs.append(b);}
     libraryPage.append(tabs,assets,modules);
     const overview=el('div',undefined,'spark-card'), overviewText=el('p',undefined,'spark-hint');overview.dataset.packOverview='';
     const configure=()=>packManager.openCombination();
@@ -79,21 +80,36 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
     const cleanup=button('清理当前聊天历史',async()=>{if(await confirm('清理当前聊天历史','将删除当前聊天保存的规划与执行快照，当前可编辑方案保留。')){flow.store().history=[];context().saveMetadataDebounced();renderHistory();}});cleanup.classList.add('spark-danger');
     retentionBody.append(retentionRow,cleanup);
     retention.append(retentionBody);find('[data-page=settings]').append(retention);
-    function renderHistory() {
-        const page=find('[data-page=history]'),scroll=page.scrollTop;
+    function renderHistory(reason='history-change'){return measureRender('renderHistory',reason,renderHistoryContent);}
+    function renderHistoryContent() {
+        if(find('[data-page=history]').closest('[hidden]'))return;
+        const page=find('[data-page=history]');
         const signature=JSON.stringify([flow.chatKey(),flow.historyLimit(),flow.store().history]);if(page.sparkSignature===signature)return;page.sparkSignature=signature;
+        const scroll=page.scrollTop;
+        const oldCards=new Map([...page.querySelectorAll('[data-history-id]')].map(card=>[card.dataset.historyId,card]));
+        const oldGroups=new Map([...page.querySelectorAll('[data-history-day]')].map(group=>[group.dataset.historyDay,group]));
+        const retained=new Set(),counts=new Map();
         const expanded=new Map([...page.querySelectorAll('[data-history-id]')].map(card=>[card.dataset.historyId,{open:card.open,debug:card.querySelector('[data-run-details]')?.open,parts:Object.fromEntries([...card.querySelectorAll('[data-history-part]')].map(d=>[d.dataset.historyPart,d.open]))}]));
         const days=new Map([...page.querySelectorAll('[data-history-day]')].map(d=>[d.dataset.historyDay,d.open]));
-        page.replaceChildren(el('p',`当前聊天 · 保留最近 ${flow.historyLimit()} 条规划 / 正文执行记录`,'spark-hint'));
+        let hint=page.querySelector(':scope > .spark-hint');if(!hint){hint=el('p',undefined,'spark-hint');page.prepend(hint);}
+        hint.textContent=`当前聊天 · 保留最近 ${flow.historyLimit()} 条规划 / 正文执行记录`;
+        page.querySelector('[data-history-empty]')?.remove();
         const groups=new Map();
         for(const record of flow.store().history) {
             const actual=record.generation,plan=record.applied || record.plan,selection=actual?.selected || plan?.selected || {reasoning:[],spark:[]};
             const info=historySummary(record,context().chat),hasSnapshot=hasHistorySnapshot(record);
-            if(!groups.has(info.dayKey)){const group=el('details',undefined,'spark-fold spark-history-day');group.dataset.historyDay=info.dayKey;group.open=days.get(info.dayKey) ?? true;group.append(el('summary',info.day));groups.set(info.dayKey,group);page.append(group);}
+            if(!groups.has(info.dayKey)){let group=oldGroups.get(info.dayKey);if(!group){group=el('details',undefined,'spark-fold spark-history-day');group.dataset.historyDay=info.dayKey;group.open=days.get(info.dayKey) ?? true;group.append(el('summary',info.day));page.append(group);}groups.set(info.dayKey,group);}
             const status=({running:'规划中',applied:'已应用',review:'等待审核',requested:'已请求正文',succeeded:'生成成功',failed:'失败',cancelled:'已取消',interrupted:'已中断'})[record.status] || record.status || '未记录';
-            const card=el('details',undefined,'spark-fold spark-history-record');card.dataset.historyId=record.id;
+            const group=groups.get(info.dayKey),index=counts.get(group) || 1;counts.set(group,index+1);retained.add(record.id);
+            const signature=JSON.stringify([record,info]),previousCard=oldCards.get(record.id);
+            if(previousCard?.sparkSignature===signature){if(group.children[index]!==previousCard)group.insertBefore(previousCard,group.children[index] || null);continue;}
+            previousCard?.remove();
+            const card=el('details',undefined,'spark-fold spark-history-record');card.dataset.historyId=record.id;card.sparkSignature=signature;
             const summary=el('summary'),heading=el('span',undefined,'spark-history-heading');heading.append(el('strong',info.title),el('time',info.time));
             summary.append(heading,el('span',info.summary,'spark-history-summary'),el('small',`Reasoning Skill ${selection.reasoning.length} · 火花 ${selection.spark.length} · ${status}`));card.append(summary);
+            group.insertBefore(card,group.children[index] || null);
+            let drawn=false;
+            const drawBody=()=>{if(drawn)return;drawn=true;
             const body=el('div',undefined,'spark-fold-body'),actions=el('div',undefined,'spark-text-actions');
             if(hasSnapshot)actions.append(button('查看装配快照',()=>showInjection(actual)),button('复制本轮装配内容',()=>copyTextWithFeedback(context,injectionText(actual),notify,'已复制本轮装配内容（按快照顺序）')));
             if(Array.isArray(selection.reasoning) && Array.isArray(selection.spark) && (plan || actual?.selected))actions.append(button('复用方案',async()=>{
@@ -114,24 +130,45 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
             if(!hasSnapshot)body.append(el('p','此记录未保存实际正文快照，不能还原历史正文。','spark-hint'));
             const debug=el('details',undefined,'spark-fold');debug.dataset.runDetails='';debug.append(el('summary','运行详情'));
             debug.append(button('本轮运行诊断',()=>showRunDiagnostics(context,record,notify,{editSkill:(id,version)=>library.editSkill({id},false,version)})));
-            body.append(debug);card.append(body);groups.get(info.dayKey).append(card);
-            const previous=expanded.get(record.id);if(previous){card.open=previous.open;debug.open=previous.debug;for(const d of [materials,guidance])d.open=previous.parts[d.dataset.historyPart] ?? true;}
+            body.append(debug);card.append(body);
+            const previous=expanded.get(record.id);if(previous){debug.open=previous.debug;for(const d of [materials,guidance])d.open=previous.parts[d.dataset.historyPart] ?? true;}
+            };
+            card.addEventListener('toggle',()=>{if(card.open)drawBody();});
+            if(expanded.get(record.id)?.open){card.open=true;drawBody();}
         }
-        if(!groups.size)page.append(el('p','当前聊天暂无规划记录。','spark-hint'));page.scrollTop=scroll;
+        for(const [id,card] of oldCards)if(!retained.has(id))card.remove();
+        for(const [day,group] of oldGroups)if(!groups.has(day))group.remove();
+        if(!groups.size){const empty=el('p','当前聊天暂无规划记录。','spark-hint');empty.dataset.historyEmpty='';page.append(empty);}page.scrollTop=scroll;
     }
     return {
         editSkill:(id,versionId)=>library.editSkill({id},false,versionId),
         renderHistory,
-        async render(skills,carrierReady=true) {
-            materialSettings.render();if(carrierReady)await analysisSettings.render();library.render(skills);packManager.render(skills);renderHistory();channelSettings.render();await modelSettings.render();
+        renderOverview(skills){
+            library.setData(skills);
+            packManager.setData(skills);
             const active=flow.packState?enabledPackIds(flow.packState,flow.store()):new Set();
-            overviewText.textContent=`当前聊天${Array.isArray(flow.store().enabledPackIds)?'独立组合':'继承全局'}：${flow.packState?.packs.filter(p=>active.has(p.id)).map(p=>p.name).join('、') || '未启用创作包'}`;
-            discoverySelect.replaceChildren();
+            const text='当前聊天'+(Array.isArray(flow.store().enabledPackIds)?'独立组合':'继承全局')+'：'+(flow.packState?.packs.filter(p=>active.has(p.id)).map(p=>p.name).join('、') || '未启用创作包');
+            if(overviewText.textContent!==text)overviewText.textContent=text;
+        },
+        async render(skills,carrierReady=true,reason='features-change',regions=new Set(['library','modules','settings'])) {
+            const binding=JSON.stringify([flow.chatKey(),settings().world]);
+            const visible=node=>!!node && !node.closest('[hidden]');
+            if(regions.has('library') && visible(assets)){library.render(skills,reason);packManager.setData(skills);}
+            if(regions.has('modules') && visible(modules) && carrierReady)await measureRender('analysis.render',reason,()=>analysisSettings.render());
+            if(!regions.has('settings') || !visible(find('[data-page=settings]')))return;
+            if(visible(find('[data-settings-directory]')))materialSettings.render();
+            const detailVisible=title=>visible(find('[data-settings-detail="'+title+'"]'));
+            if(detailVisible('Planner 模型渠道'))channelSettings.render();
+            if(detailVisible('模型匹配'))await modelSettings.render();
+            if(detailVisible('Planner 任务提示词'))root.dispatchEvent(new Event('spark-prompts-visible'));
+            if(!detailVisible('调试与诊断'))return;
             if(settings().world && carrierReady) {
                 const {data}=await world.read();
+                if(!detailVisible('调试与诊断') || binding!==JSON.stringify([flow.chatKey(),settings().world]))return;
+                discoverySelect.replaceChildren();
                 for(const e of Object.values(data.entries)) if(e[KEY]?.owner===KEY && e[KEY].kind==='discovery'){const o=el('option',e.comment || '分析结果');o.value=e[KEY].id;discoverySelect.append(o);}
                 discoverySelect.value=settings().discoveryId || discoverySelect.options[0]?.value || '';
-            }
+            }else discoverySelect.replaceChildren();
             debug.textContent=JSON.stringify({extension:'0.8.0',world:settings().world,channel:settings().channelId || 'inherit',running:!!flow.run,history:flow.store().history.length,skills:skills.length},null,2);
         },
     };

@@ -34,6 +34,7 @@ export function installModelSettings(root, context, settings, flow, refresh, not
     let tagsSignature;
     async function render() {
         const model=await generationModel(context);
+        if(panel.closest('[hidden]'))return;
         status.textContent=model.diagnostic || `Generation：${model.modelId} · 命中：${matchTags(model.modelId,tags()).map(t=>t.name).join('、') || '无'}`;
         test();const signature=JSON.stringify(tags());if(tagsSignature===signature)return;tagsSignature=signature;list.replaceChildren();
         for(const tag of tags()) {

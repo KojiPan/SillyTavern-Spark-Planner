@@ -62,6 +62,12 @@ export async function measureTextTokens(text,context,target='generation') {
     measured.set(key,result);return {...result};
 }
 
+export function textInputVisible(input) {
+    if(input.isConnected===false || input.closest('[hidden], dialog:not([open])'))return false;
+    for(let parent=input.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS' && !parent.open && !parent.querySelector(':scope > summary')?.contains(input))return false;
+    return true;
+}
+
 export function installTextStats(input, context, { target = 'generation' } = {}) {
     const stats = document.createElement('small'); stats.className = 'spark-text-stats extension_token_counter';
     stats.id = `spark-stats-${newUuid()}`;
@@ -70,7 +76,7 @@ export function installTextStats(input, context, { target = 'generation' } = {})
     let timer, revision = 0, disposed = false, running = false, pending = false;
     const display = result => {stats.textContent = tokenLabel(result);};
     const count = async () => {
-        if (disposed) return;
+        if (disposed || !textInputVisible(input)) return;
         if (running) { pending = true; return; }
         running = true;
         const version = revision, text = input.value;
@@ -78,7 +84,7 @@ export function installTextStats(input, context, { target = 'generation' } = {})
             // Avoid expensive tokenization of multi-megabyte drafts on mobile.
             if (text.length > 200000) return;
             const result = await measureTextTokens(text,context,target);
-            if (!disposed && version === revision) display(result);
+            if (!disposed && version === revision && textInputVisible(input)) display(result);
         } catch { /* Keep the explicitly approximate local estimate. */ }
         finally { running = false; if (pending) {pending = false; clearTimeout(timer);timer = setTimeout(count,650);} }
     };
@@ -87,6 +93,8 @@ export function installTextStats(input, context, { target = 'generation' } = {})
         display({count:estimateTokens(input.value),estimated:!!input.value});
         timer = setTimeout(count,650);
     };
+    const fold=input.closest('details'),resume=()=>{if(textInputVisible(input))update();};
+    fold?.addEventListener('toggle',resume);input.addEventListener('focus',resume);
     input.addEventListener('input',update);input.addEventListener('spark-text-refresh',update);update();
-    return { element:stats, update, dispose() { disposed = true;clearTimeout(timer);input.removeEventListener('input',update);input.removeEventListener('spark-text-refresh',update); } };
+    return { element:stats, update, dispose() { disposed = true;clearTimeout(timer);fold?.removeEventListener('toggle',resume);input.removeEventListener('focus',resume);input.removeEventListener('input',update);input.removeEventListener('spark-text-refresh',update); } };
 }

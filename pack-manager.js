@@ -92,12 +92,12 @@ export function installPackManager(root,context,settings,world,flow,refresh,noti
     body.append(info,manage.menu,el('p','导入 ZIP / Markdown，预览确认后作为新包加入。','spark-hint'),upload,el('h4','全局默认启用组合'),defaults,
         button('保存全局默认组合',async()=>{await world.defaultPacks([...defaults.querySelectorAll('input:checked')].map(n=>n.value));defaultsDirty=false;await refresh();notify('全局默认组合已保存');}));
     panel.hidden=true;panel.append(combo);
-    const openCombination=()=>readDialog(context,{title:'当前聊天创作包组合',size:'auto',notify,render:area=>area.append(combo)}).finally(()=>panel.append(combo));
-    const openManagement=()=>readDialog(context,{title:'创作包管理',size:'auto',notify,render:area=>area.append(body)}).finally(()=>panel.append(body));
+    const openCombination=()=>{manager.render(skills);return readDialog(context,{title:'当前聊天创作包组合',size:'auto',notify,render:area=>area.append(combo)}).finally(()=>panel.append(combo));};
+    const openManagement=()=>{manager.render(skills);return readDialog(context,{title:'创作包管理',size:'auto',notify,render:area=>area.append(body)}).finally(()=>panel.append(body));};
     library.actions.append(button('创作包管理',openManagement));
     panel.append(body);root.querySelector('[data-page=library]').insertBefore(panel,root.querySelector('[data-library-list]'));
     library.actions.prepend(button('新建创作包',()=>edit()));
-    return {initialize,openCombination,render(next){skills=next;state=flow.packState;
+    const manager={initialize,openCombination,setData(next){skills=next;state=flow.packState;if(!combo.closest('[hidden]') || !body.closest('[hidden]'))manager.render(next);},render(next){skills=next;state=flow.packState;
         if(bindingWorld!==settings().world){bindingWorld=settings().world;defaultsDirty=false;defaultsSignature=null;chatSignature=null;}
         const nextDefaults=JSON.stringify([state?.packs.map(p=>[p.id,p.name]),state?.defaultEnabledPackIds]);
         const nextChat=JSON.stringify([nextDefaults,flow.store().enabledPackIds]);
@@ -113,5 +113,5 @@ export function installPackManager(root,context,settings,world,flow,refresh,noti
         defaultsSignature=nextDefaults;chatSignature=nextChat;showInfo();
         const active=state?enabledPackIds(state,flow.store()):new Set();
         chatInfo.textContent=`当前聊天：${Array.isArray(flow.store().enabledPackIds)?'使用独立组合':'继承全局组合'} · ${state?.packs.filter(p=>active.has(p.id)).map(p=>p.name).join('、') || '全部关闭'}`;
-    }};
+    }};return manager;
 }

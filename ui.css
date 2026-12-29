@@ -178,7 +178,7 @@ dialog.popup.spark-dialog .popup-button-close { display: none !important; }
 #spark-planner button.spark-settings-entry { display: flex; justify-content: space-between; align-items: center; width: 100%; text-align: left; padding: 10px 0; }
 .spark-settings-entry > span:first-child { display: grid; gap: 3px; min-width: 0; }
 .spark-settings-entry small { overflow-wrap: anywhere; }
-.spark-settings-detail > details > summary { display: none; }
+.spark-settings-content > details > summary { display: none; }
 .spark-prompt-section { margin: 8px 0; }
 .spark-history-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 #spark-planner .spark-history-record > summary { display: grid; gap: 4px; padding: 12px 0; }
@@ -314,3 +314,22 @@ dialog.popup.spark-feature-dialog.spark-work-dialog .popup-body { height: 100%; 
 #spark-planner [data-pack-overview] > button { flex: 0 0 auto; white-space: nowrap; }
 #spark-planner .spark-current-content > .spark-fold { margin-block: 6px; }
 @media(max-width:430px) { #spark-planner .spark-mode-switch button { padding-inline: 6px; } #spark-planner .spark-run-bar { padding-inline: 10px; } }
+
+/* Shared fixed navigation and a single content scroller for settings subpages. */
+:is(#spark-planner, .spark-feature-dialog) .spark-page-navigation { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 8px; flex: 0 0 auto; padding: 8px 0; margin: 0; }
+:is(#spark-planner, .spark-feature-dialog) .spark-page-navigation h3 { text-align: center; margin: 0; overflow-wrap: anywhere; }
+:is(#spark-planner, .spark-feature-dialog) .spark-page-navigation button { white-space: nowrap; min-width: 56px; min-height: 36px; }
+.spark-feature-dialog .spark-page-navigation { padding: 8px 12px; }
+#spark-planner .spark-subpage-open { overflow: hidden; }
+#spark-planner.spark-settings-active :is(.spark-head,.spark-tabs) { display: none; }
+#spark-planner .spark-settings-detail { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+#spark-planner .spark-settings-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom,0px); }
+.spark-feature-dialog .popup-controls { padding-bottom: max(8px,env(safe-area-inset-bottom,0px)) !important; }
+.spark-selection-tray { flex: 0 0 auto; min-height: 0; padding: 4px 12px 8px; border-bottom: 1px solid var(--spark-border); }
+.spark-selection-tray .spark-chips { max-height: min(18dvh,130px); overflow-y: auto; }
+.spark-selection-tray button { white-space: normal; overflow-wrap: anywhere; }
+.spark-selection-tray .spark-selected-item { min-width: 0; }
+.spark-selection-tray .spark-selected-item > button:first-child { min-width: 0; }
+.spark-selection-tray .spark-selected-item > button:last-child { flex: 0 0 36px; }
+.spark-selection-dialog .spark-selection-footer { padding-block: 4px; }
+.spark-prompt-group { margin-block: 10px; }

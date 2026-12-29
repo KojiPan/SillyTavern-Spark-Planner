@@ -1,4 +1,4 @@
-import { element as el, action } from './editor.js';
+import { element as el, action, pageNavigation } from './editor.js';
 
 export function installSettingsDirectory(root,settings){
     const page=root.querySelector('[data-page=settings]'),directory=el('div');directory.dataset.settingsDirectory='';
@@ -9,10 +9,12 @@ export function installSettingsDirectory(root,settings){
         const content=panels.get(original);if(!content)return;
         const detail=el('section',undefined,'spark-settings-detail');detail.hidden=true;detail.dataset.settingsDetail=title;
         let directoryScroll=0,detailScroll=0;
-        const back=action('‹ 返回设置',()=>{detailScroll=page.scrollTop;detail.hidden=true;directory.hidden=false;page.scrollTop=directoryScroll;entry.focus({preventScroll:true});});
-        const entry=action('',()=>{directoryScroll=page.scrollTop;directory.hidden=true;detail.hidden=false;page.scrollTop=detailScroll;back.focus({preventScroll:true});});entry.classList.add('spark-settings-entry');
+        const scrollBody=el('div',undefined,'spark-settings-content');
+        const leave=()=>{detailScroll=scrollBody.scrollTop;detail.hidden=true;directory.hidden=false;page.classList.remove('spark-subpage-open');root.classList.remove('spark-settings-active');page.scrollTop=directoryScroll;entry.focus({preventScroll:true});root.dispatchEvent(new Event('spark-settings-page'));};
+        const navigation=pageNavigation(title,{back:leave,close:()=>root.querySelector('[data-close]').click()});
+        const entry=action('',()=>{directoryScroll=page.scrollTop;directory.hidden=true;detail.hidden=false;page.classList.add('spark-subpage-open');root.classList.add('spark-settings-active');page.scrollTop=0;scrollBody.scrollTop=detailScroll;navigation.querySelector('button').focus({preventScroll:true});root.dispatchEvent(new Event('spark-settings-page'));});entry.classList.add('spark-settings-entry');
         const copy=el('span'),value=el('small');copy.append(el('span',title),value);entry.append(copy,el('span','›'));list.append(entry);
-        detail.append(back,el('h3',title),content);content.open=true;page.append(detail);summaries.push(()=>{value.textContent=summary();});
+        scrollBody.append(content);detail.append(navigation,scrollBody);content.open=true;page.append(detail);summaries.push(()=>{const text=summary();if(value.textContent!==text)value.textContent=text;});
     }
     function directAction(list,button,description){
         if(!button)return;button.classList.add('spark-settings-entry');
@@ -37,7 +39,7 @@ export function installSettingsDirectory(root,settings){
     if(retention){for(const child of [...retention.children]){if(child.tagName==='BUTTON')directAction(maintenance,child);else maintenance.append(child);}}
     complex(maintenance,'调试与诊断','调试与诊断',()=> '分析条目、镜像修复及运行诊断');
     for(const content of panels.values())if(content.parentNode===page)content.remove();
-    const carrier=root.querySelector('[data-carrier-status]');if(carrier)page.querySelector('[data-settings-detail="世界书注入配置"]')?.append(carrier);
-    page.prepend(directory);const render=()=>summaries.forEach(update=>update());render();
+    const carrier=root.querySelector('[data-carrier-status]');if(carrier)page.querySelector('[data-settings-detail="世界书注入配置"] .spark-settings-content')?.append(carrier);
+    page.prepend(directory);const render=()=>{if(!directory.closest('[hidden]'))summaries.forEach(update=>update());};render();
     root.addEventListener('spark-settings-refresh',render);root.addEventListener('change',render);return {render};
 }

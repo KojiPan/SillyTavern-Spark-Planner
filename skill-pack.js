@@ -7,7 +7,7 @@ export function validateSkill(input) {
     const s = structuredClone(input);
     for (const key of ['id','title']) if (typeof s[key] !== 'string' || !s[key].trim()) throw new Error(`条目缺少 ${key}`);
     if (s.id.length > 200 || !['reasoning','spark'].includes(s.type)) throw new Error('条目 ID 或类型不合法');
-    const versions = validateVersions(s, s.type === 'reasoning' ? undefined : ['recommendation', 'body']);
+    const versions = validateVersions(s);
     const defaultVersion = versions.find(v=>v.tagId==null);
     const native = {};
     for (const key of NATIVE_FIELDS) if (s.native?.[key] !== undefined) native[key] = s.native[key];

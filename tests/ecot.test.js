@@ -48,7 +48,7 @@ const loreOf=flow=>{const lore={chatLore:[],globalLore:[]};flow.lore(lore);retur
 test('ECoT is optional version content; legacy/spark behavior and versioned Markdown/ZIP round trips survive',()=>{
     const old=validateSkill({id:'old',type:'reasoning',title:'旧 Skill',body:'原文',native:{position:7,outletName:'original'}});
     assert.equal(old.versions[0].ecotEnabled,false);assert.equal(old.versions[0].ecotOutlet,'EcoT');assert.equal(old.native.outletName,'original');
-    const spark=validateSkill({...skill,type:'spark'});assert.ok(spark.versions.every(v=>!('ecotEnabled' in v)));
+    const spark=validateSkill({...skill,type:'spark'});assert.ok(spark.versions.every(v=>v.ecotEnabled===true));
     for(const s of [skill,{...skill,versions:skill.versions.slice(1)},old,spark]){
         const result=importPack(exportPack([s],['来源'],tags))[0];assert.deepEqual(result,validateSkill(s));
         const md=fromMarkdown(toMarkdown(s,tags));delete md.modelTags;assert.deepEqual(md,validateSkill(s));
@@ -152,4 +152,41 @@ test('debug names the version, paired activation, native Outlet and missing pres
     const d=flow.active.generationResolution.skills[0];assert.equal(d.versionId,'flash-v');assert.equal(d.mainEnabled,true);assert.equal(d.ecotEnabled,true);assert.equal(d.outletName,'FlashThought');assert.match(d.outletDiagnostic,/未找到引用/);
     assert.equal(loreOf(flow)[1].position,7);assert.equal(loreOf(flow)[1].outletName,'FlashThought');
     c.chatCompletionSettings.prompts.push({content:'{{OUTLET:: FlashThought }}'});await flow.intercept([],1,assert.fail,'swipe');assert.match(flow.active.generationResolution.skills[0].outletDiagnostic,/包含引用/);
+}));
+
+for(const mode of ['auto','review','manual'])test(`${mode}: Spark and Reasoning combine ECoTs once, freeze model versions and restore history`,async()=>fixture(async({world,flow,c,config,model,calls})=>{
+    config.runMode=mode;
+    const spark={...structuredClone(skill),id:'spark-stable',type:'spark',title:'火花',versions:skill.versions.map(v=>({...v,body:'SPARK_'+v.body,ecotText:'SPARK_'+v.ecotText}))};
+    await world.upsert(skill);await world.upsert(spark);
+    c.generateQuietPrompt=async()=> '[reasoning skill:001][spark:001]<guidance>COMBINED_GUIDANCE</guidance>';
+    if(mode==='manual')flow.editDraft({selected:{reasoning:[skill.id],spark:[spark.id]},discovery:'MANUAL_GUIDANCE'});
+    else await flow.plan();
+    await flow.apply();
+    model('flash');flow.confirmNext=true;await flow.intercept([],1,assert.fail,'swipe');flow.captureGeneration();
+    const lore=loreOf(flow);assert.equal(lore.length,4);assert.equal(new Set(lore.map(e=>e[KEY].id)).size,4);
+    for(const text of ['BODY_FLASH','QUESTION_FLASH','SPARK_BODY_FLASH','SPARK_QUESTION_FLASH'])assert.ok(lore.some(e=>e.content===text),text);
+    const preview=await flow.previewInjection();assert.equal(preview.items.filter(i=>i.kind==='ecot').length,2);
+    assert.equal(preview.items.find(i=>i.kind==='ecot' && i.skillId===spark.id).type,'spark');
+    assert.equal(preview.tokens.total,preview.tokens.reasoning+preview.tokens.spark+preview.tokens.guidance);
+    const historyId=flow.active.generationRecordId;flow.finishGeneration(true);
+    const record=flow.store().history.find(r=>r.id===historyId);assert.equal(record.generation.items.filter(i=>i.kind==='ecot').length,2);
+    await world.upsert({...spark,versions:spark.versions.map(v=>({...v,ecotText:'CHANGED_ECOT'}))});
+    await flow.reuse(historyId,'snapshot');await flow.apply();flow.confirmNext=true;await flow.intercept([],1,assert.fail,'swipe');
+    assert.ok(loreOf(flow).some(e=>e.content==='SPARK_QUESTION_FLASH'));assert.ok(!loreOf(flow).some(e=>e.content==='CHANGED_ECOT'));
+    flow.finishGeneration(true);await flow.reuse(historyId,'latest');await flow.apply();flow.confirmNext=true;await flow.intercept([],1,assert.fail,'swipe');assert.ok(loreOf(flow).some(e=>e.content==='CHANGED_ECOT'));
+    assert.equal(calls(),0);
+}));
+
+test('Spark ECoT survives copy, backup restore, and repeated synchronization without writes',async()=>fixture(async({world,flow,c,writes})=>{
+    const spark={...structuredClone(skill),id:'spark-backup',type:'spark'};
+    const storage=new Map();c.accountStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+    await world.upsert(spark);
+    const saved=await world.read();world.backups=async()=>[{entries:saved.data.entries,packs:saved.data[KEY]}];
+    await world.upsert({...spark,id:'spark-copy',title:'副本'});
+    assert.equal((await world.entries()).filter(e=>e[KEY].kind==='ecot').length,2);
+    await world.remove(spark.id);await world.restoreBackup(0);await world.syncEcot();
+    const restored=(await world.skills()).find(s=>s.id===spark.id);assert.deepEqual(restored.versions,validateSkill(spark).versions);
+    const before=writes();for(let i=0;i<5;i++)await world.syncEcot();assert.equal(writes(),before);
+    flow.setMode('manual');flow.editDraft({selected:{reasoning:[],spark:[spark.id]}});await flow.apply();
+    await flow.intercept([],1,assert.fail,'swipe');assert.equal(loreOf(flow).filter(e=>e[KEY].kind==='ecot').length,1);
 }));

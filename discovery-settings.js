@@ -7,9 +7,9 @@ export function installDiscoverySettings(panel, context, settings, world, flow, 
     async function render() {
         const version=++rendering;
         const entry=settings().world?(await world.entries()).find(e=>e[KEY]?.kind==='discovery'):null;
-        if(version!==rendering)return;
+        if(version!==rendering || summary.closest('[hidden]'))return;
         button.disabled=!entry;
-        summary.textContent=entry?insertionSummary(entry):'请先绑定世界书';
+        const text=entry?insertionSummary(entry):'请先绑定世界书';if(summary.textContent!==text)summary.textContent=text;
     }
     button.addEventListener('click',()=>void (async()=>{
         await world.reload();

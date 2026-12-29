@@ -8,8 +8,9 @@ import { getViewState } from './view-state.js';
 import { installFeatures } from './features.js';
 import { DEFAULT_PLANNER_PRESET } from './planner-context.js';
 import { installDiscoverySettings } from './discovery-settings.js';
-import { editDialog, insertionTag, INSERT_POSITIONS, copyTextWithFeedback } from './editor.js';
+import { action, editDialog, insertionTag, INSERT_POSITIONS, copyTextWithFeedback } from './editor.js';
 import { hasEcot } from './ecot.js';
+import { choiceControl, selectRoundMaterial } from './selection-state.js';
 import { installTextTools } from './text-tools.js';
 import { moreMenu, installMenuDismissal, bindMaterialChip, matchesMaterialFilters, selectVisibleMaterials, syncControlColors } from './ui.js';
 import { installCurrentWorkspace } from './current-workspace.js';
@@ -17,6 +18,8 @@ import { installRequestObserver } from './request-observer.js';
 import { showRunDiagnostics } from './run-diagnostics.js';
 import { selectedEntryActions } from './selected-entry.js';
 import { installSettingsDirectory } from './settings-directory.js';
+import { UI_REGIONS, createRenderScheduler, settingsChanges, settingsRegions } from './render-scheduler.js';
+import { measureRender, renderPerformance } from './render-performance.js';
 
 const context = () => SillyTavern.getContext();
 const settings = () => context().extensionSettings[KEY];
@@ -69,15 +72,56 @@ const clearPolicy=document.createElement('button');clearPolicy.type='button';cle
 find('[data-world]').closest('details').querySelector('summary').textContent='世界书注入配置';
 const bindingNote=document.createElement('p');bindingNote.className='spark-hint';bindingNote.textContent='所有创作包共用这份世界书，资产正文也保存在其中。切换绑定会切换资产来源，原世界书保留；不会自动搬移内容。';find('[data-world]').closest('.spark-fold-body').prepend(bindingNote);
 const carrierStatus=document.createElement('p');carrierStatus.className='spark-hint';carrierStatus.dataset.carrierStatus='';find('[data-page=settings]').prepend(carrierStatus);
+let activePage='current',settingsSnapshot=settingsChanges(null,settings()).next,modelSignature,themeDirty=true;
+const panelVisible=()=>host.isOpen();
+const regionVisible=region=>panelVisible() && (['badge','theme'].includes(region) || (region==='view' && activePage==='current') || region===activePage || (activePage==='library' && region==='modules' && !find('[data-library-modules]').hidden));
+const renderQueue=createRenderScheduler({visible:region=>regionVisible(region) && !(region==='library' && find('[data-library-assets]')?.hidden),render:renderVisible,onError:e=>notify(e.message,true)});
+globalThis.sparkPlannerPerformance=renderPerformance;
+function renderPlan(reason='content-change',regions=UI_REGIONS){
+    settingsSnapshot=settingsChanges(null,settings()).next;
+    return renderQueue.request(reason,regions);
+}
+function syncView(){void renderQueue.request('state',['view']);}
+async function renderVisible(regions,reason){
+    // Read the theme before DOM writes, never during ordinary status refreshes.
+    if(themeDirty){syncControlColors(panel);themeDirty=false;}
+    if(Date.now()>=noticeUntil && !find('[data-notice]').hidden)find('[data-notice]').hidden=true;
+    if(regionVisible('view') && ![...regions].every(region=>region==='theme')){
+        if(regions.has('current'))view.dirty=flow.current()?.applied===false;
+        measureRender('syncView',reason,updateView);
+    }
+    if(regions.has('badge')){const model=await generationModel(context);if(!panelVisible())return;modelSignature=JSON.stringify(model);renderModelBadge(model,settings().modelTags || []);}
+    if(regions.has('current') && regionVisible('current'))await measureRender('renderPlan',reason,()=>renderPlanContent());
+    if(!panelVisible())return;
+    if(regions.has('history') && regionVisible('history'))features.renderHistory(reason);
+    if(['library','modules','settings'].some(region=>regions.has(region) && regionVisible(region))){
+        const binding=JSON.stringify([flow.chatKey(),settings().world]);let skills=[],ready=true;
+        try{if(regions.has('library') || regions.has('modules'))await flow.loadPackState();if(regions.has('library') && settings().world)skills=await world.skills();}
+        catch(e){ready=false;if(!carrierStatus.closest('[hidden]'))carrierStatus.textContent='绑定世界书不存在或无法读取：'+e.message;}
+        if(!panelVisible() || binding!==JSON.stringify([flow.chatKey(),settings().world]))return;
+        await measureRender('features.render',reason,()=>features.render(skills,ready,reason,regions));
+        if(regions.has('settings') && regionVisible('settings')){
+            if(!find('[data-world]').closest('[hidden]'))refreshBooks();settingsDirectory.render();
+            for(const input of panel.querySelectorAll('[data-setting]'))if(!input.closest('[hidden]') && document.activeElement!==input){const value=settings()[input.dataset.setting];if(input.type==='checkbox')input.checked=value;else if(input.value!==String(value))input.value=value;}
+            const parameters=find('[data-planner-preset-row]');if(!parameters.closest('[data-settings-detail]').hidden)parameters.hidden=settings().contextMode!=='standalone';
+            if(!find('[data-discovery-insertion-summary]').closest('[hidden]'))await renderDiscoverySettings();
+            if(!carrierStatus.closest('[hidden]')){
+                try{if(settings().world)await world.read();if(regionVisible('settings') && !carrierStatus.closest('[hidden]'))carrierStatus.textContent=flow.syncError?'镜像同步异常：'+flow.syncError:settings().world?'注入载体已就绪':'尚未配置注入载体';}
+                catch(e){if(!carrierStatus.closest('[hidden]'))carrierStatus.textContent='绑定世界书不存在或无法读取：'+e.message;}
+            }
+        }
+    }
+}
 const view = { phase: null, active: false, error: false, notice: '', dirty: false, received: false, execution: 0 };
-let noticeTimer;
+let noticeTimer,noticeUntil=0;
 const notify = (message, error = false) => {
+    noticeUntil=0;
     view.notice = error ? message : ''; view.error = error;
-    find('[data-notice]').hidden=true;
+    if(panelVisible())find('[data-notice]').hidden=true;
     syncView();
     clearTimeout(noticeTimer);
-    if(!error && !['Planner 执行中…','等待审核'].includes(message)){find('[data-notice]').textContent=message;find('[data-notice]').hidden=false;noticeTimer=setTimeout(()=>{find('[data-notice]').hidden=true;},1600);}
-    if (['规划已应用','Planner 执行中…','等待审核'].includes(message)) void renderPlan().catch(e => notify(e.message, true));
+    if(panelVisible() && !error && !['Planner 执行中…','等待审核'].includes(message)){find('[data-notice]').textContent=message;find('[data-notice]').hidden=false;noticeUntil=Date.now()+1600;noticeTimer=setTimeout(()=>{noticeUntil=0;if(panelVisible())find('[data-notice]').hidden=true;},1600);}
+    if (['规划已应用','Planner 执行中…','等待审核'].includes(message)) void renderPlan('workflow-notification').catch(e => notify(e.message, true));
 };
 const world = new Worldbook(context, settings);
 const flow = new Workflow(context, settings, world, notify);
@@ -85,10 +129,13 @@ const renderDiscoverySettings = installDiscoverySettings(panel, context, setting
 const workspace=installCurrentWorkspace(panel,context,settings,flow,renderPlan,notify);
 installRequestObserver(flow);installMenuDismissal();
 const recovery = new RegenerateRecovery(context, () => flow.chatKey(), () => settings().enabled, notify);
+const themeObserver=new MutationObserver(()=>{themeDirty=true;void renderQueue.request('theme-change',['theme']);});
 const host = createPanelHost(panel, context, () => {
-    syncView();
-    void renderPlan().catch(e => notify(e.message, true));
-});
+    themeDirty=true;
+    themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['style','class']});
+    themeObserver.observe(document.body,{attributes:true,attributeFilter:['style']});
+    void renderPlan('panel-open').catch(e => notify(e.message, true));
+},()=>themeObserver.disconnect());
 const features = installFeatures(panel,context,settings,world,flow,renderPlan,notify,async id=>{await host.close();const located=await world.open(id);if(!located)notify('已打开对应世界书；当前原生界面未能定位此条目');});
 const settingsDirectory=installSettingsDirectory(panel,settings);
 const runMore=moreMenu('更多');runMore.content.append(...find('[data-more]').children);find('[data-more]').replaceWith(runMore.menu);runMore.menu.dataset.more='';
@@ -102,11 +149,20 @@ for(const [value,text] of [['auto','自动规划'],['review','审核后生成'],
 const diagnostics=document.createElement('button');diagnostics.type='button';diagnostics.className='spark-button';diagnostics.dataset.action='request';diagnostics.textContent='本轮运行诊断';runMore.content.append(diagnostics);
 find('[data-action=raw]').remove();const clearScheme=find('[data-action=clear]');clearScheme.classList.add('spark-danger');runMore.content.append(clearScheme);
 const selectionFold=find('.spark-choice-fold'),selectionBody=selectionFold.querySelector('.spark-fold-body');selectionContainer=selectionBody;selectionFold.hidden=true;
-const selectionNodes=selector=>selectionContainer.querySelectorAll(selector);
+const choiceRecords=new Map();
+const selectionNodes=selector=>selector==='[data-id]' || selector==='[data-id]:checked'?[...choiceRecords.values()].map(item=>item.check).filter(check=>selector==='[data-id]' || check.checked):selectionContainer.querySelectorAll(selector);
 const adjustSelection=document.createElement('button');adjustSelection.type='button';adjustSelection.className='spark-button spark-text-button';adjustSelection.textContent='调整选材';adjustSelection.dataset.adjustSelection='';
 find('[data-turn-selection] > .spark-section-title').append(adjustSelection);
 const selectionFooter=document.createElement('div');selectionFooter.className='spark-selection-footer';selectionFooter.setAttribute('aria-live','polite');
-adjustSelection.addEventListener('click',()=>void editDialog(context,{title:'本轮选材',size:'work',readOnly:true,fields:{},notify,setup:({body,popup,form})=>{popup.dlg.classList.add('spark-selection-dialog');body.append(selectionBody);form.append(selectionFooter);filterChoices();},}).finally(()=>{selectionFold.append(selectionBody);selectionBody.append(selectionFooter);}));
+const selectionTray=document.createElement('div');selectionTray.className='spark-selection-tray';
+const trayHeading=document.createElement('div');trayHeading.className='spark-content-heading';
+const trayCount=document.createElement('span'),trayItems=document.createElement('div');trayItems.className='spark-chips';trayItems.dataset.pickerSelected='';
+const clearSelection=action('清空已选',()=>{for(const check of selectionNodes('[data-id]')){if(flow.policies()[check.dataset.id]==='required')flow.setTurnPolicy(check.dataset.id,'auto',check.dataset.type);check.checked=false;}saveDraftFromControls();renderSelected();});clearSelection.dataset.clearSelection='';trayHeading.append(trayCount,clearSelection);selectionTray.append(trayHeading,trayItems);
+let selectionOpen=false;
+adjustSelection.addEventListener('click',()=>void editDialog(context,{title:'本轮选材',size:'work',readOnly:true,label:'确认并返回',submit:()=>{},fields:{},notify,setup:({body,popup,form})=>{
+    popup.dlg.classList.add('spark-selection-dialog');selectionOpen=true;choiceExpanded.clear();choiceFilteredCollapsed.clear();choiceFilterKey='';
+    body.before(selectionTray);body.append(selectionBody);form.append(selectionFooter);filterChoices();renderPickerSelected();
+},}).catch(e=>notify(e.message,true)).finally(()=>{selectionOpen=false;selectionFold.append(selectionBody);selectionBody.append(selectionFooter);selectionTray.remove();}));
 const selectionHelp=document.createElement('details');selectionHelp.className='spark-selection-help';const helpTitle=document.createElement('summary');helpTitle.textContent='?';helpTitle.setAttribute('aria-label','选材策略说明');const helpText=document.createElement('p');helpText.textContent='自动：由 Planner 判断；必选：强制装配；排除：禁止装配。必选／排除同步调整当前草稿，正文成功后清空策略。批量操作仅作用于当前可见素材。';selectionHelp.append(helpTitle,helpText);
 globalThis.sparkPlannerIntercept = async (...args) => {
     // Observe our interceptor's completion: paused/failed Quiet calls do not always
@@ -133,19 +189,23 @@ function renderPrompts() {
     box.replaceChildren();
     const hint=document.createElement('p');hint.className='spark-hint';hint.textContent='展开后直接编辑，修改自动保存。恢复默认文案前会再次确认。';box.append(hint);
     const labels = { task: 'Planner 总任务', reasoningBefore: 'Reasoning Skill 目录前置', reasoningAfter: 'Reasoning Skill 目录后置', sparkBefore: '火花目录前置', sparkAfter: '火花目录后置', discovery: '旧心理发现（已迁移）', protocol: '输出总协议', analysisDispatch:'分析模块调度说明', selectionFormat:'Reasoning Skill 与火花选择标记格式', analysisFormatIntro:'分析模块输出总起' };
-    for (const key of Object.keys(DEFAULT_PROMPTS)) {
-        if(key==='discovery')continue;
-        const row=document.createElement('details');row.className='spark-prompt-section';row.dataset.promptKey=key;
-        const title=document.createElement('summary');title.textContent=labels[key];
-        const input=document.createElement('textarea');input.rows=6;input.value=settings().prompts[key];input.setAttribute('aria-label',labels[key]);
-
-        input.addEventListener('input',()=>{settings().prompts[key]=input.value;context().saveSettingsDebounced();});
-        row.append(title,input);box.append(row);
-        promptDisposables.push(installTextTools(input,context,{target:'planner',key:`prompt:${key}`,expand:()=>void editDialog(context,{title:labels[key],large:true,tokenTarget:'planner',fields:{text:{label:labels[key],type:'textarea',value:input.value}},notify,submit:v=>{input.value=v.text;input.dispatchEvent(new Event('input',{bubbles:true}));}})}));
+    for(const [name,keys] of [['核心任务',['task']],['选材调度',['reasoningBefore','reasoningAfter','sparkBefore','sparkAfter']],['分析模块',['analysisDispatch','analysisFormatIntro']],['输出协议',['selectionFormat','protocol']]]){
+        const group=document.createElement('details');group.className='spark-prompt-group';const summary=document.createElement('summary');summary.textContent=name;group.append(summary);box.append(group);
+        let mounted=false;group.addEventListener('toggle',()=>{if(!group.open || mounted)return;mounted=true;
+            for(const key of keys){
+                const row=document.createElement('details');row.className='spark-prompt-section';row.dataset.promptKey=key;
+                const title=document.createElement('summary');title.textContent=labels[key];row.append(title);group.append(row);
+                let input;row.addEventListener('toggle',()=>{if(!row.open || input)return;
+                    input=document.createElement('textarea');input.rows=6;input.value=settings().prompts[key];input.setAttribute('aria-label',labels[key]);
+                    input.addEventListener('input',()=>{settings().prompts[key]=input.value;context().saveSettingsDebounced();});row.append(input);
+                    promptDisposables.push(installTextTools(input,context,{target:'planner',key:`prompt:${key}`,expand:()=>void editDialog(context,{title:labels[key],large:true,tokenTarget:'planner',fields:{text:{label:labels[key],type:'textarea',value:input.value}},notify,submit:v=>{input.value=v.text;input.dispatchEvent(new Event('input',{bubbles:true}));}})}));
+                });
+            }
+        });
     }
 }
 
-let planRender = 0, displayedPlanId = null, displayedChoicesSignature;
+let planRender = 0, displayedChoicesSignature,controlsRevision=0;
 function renderModelBadge(model,tags) {
     const hits=matchTags(model.modelId,tags).sort((a,b)=>Number(b.priority || 0)-Number(a.priority || 0) || (a.id<b.id?-1:a.id>b.id?1:0));
     const badge=find('[data-model-badge]');badge.textContent=hits[0]?.name || '通用';badge.title='当前 Generation 模型：'+(hits[0]?.name || '通用')+' · 点击查看匹配详情';
@@ -158,7 +218,7 @@ find('[data-model-badge]').addEventListener('click',async()=>{
         matches:{label:'全部命中标签与匹配规则',type:'textarea',rows:4,value:hits.map(t=>t.name+'（匹配优先级 '+Number(t.priority || 0)+'）\n'+t.groups.map(g=>g.join(' AND ')).join(' OR ')).join('\n\n') || '无命中标签（通用）'},
     }});
 });
-const choiceExpanded=new Set(),choiceKnown=new Set(),choiceFilteredCollapsed=new Set();let choiceDisposers=[],choicePackFilter=null,choicePackBinding='',choiceFilterKey='',choicePackSignature='';
+const choiceExpanded=new Set(),choiceFilteredCollapsed=new Set();let choicePackFilter=null,choicePackBinding='',choiceFilterKey='',choicePackSignature='';
 const choiceFilters=document.createElement('div');choiceFilters.className='spark-choice-filters';
 const choiceType=document.createElement('select'),choicePosition=document.createElement('select');choiceType.setAttribute('aria-label','筛选选材类型');choicePosition.setAttribute('aria-label','筛选选材插入位置');
 for(const [select,options] of [[choiceType,[['','全部类型'],['reasoning','Reasoning Skill'],['spark','Spark']]],[choicePosition,[['','全部插入位置'],...INSERT_POSITIONS]]]){for(const [value,text] of options){const option=document.createElement('option');option.value=value;option.textContent=text;select.append(option);}select.addEventListener('change',filterChoices);choiceFilters.append(select);}
@@ -177,14 +237,36 @@ find('[data-choice-search]').after(choicePacks,choiceFilters,choiceToolbar);
 find('[data-choice-search]').addEventListener('input',filterChoices);
 function drawChoicePacks(){
     const binding=JSON.stringify([flow.chatKey(),settings().world]);
-    if(choicePackBinding!==binding){choicePackBinding=binding;choicePackFilter=null;choiceKnown.clear();choiceExpanded.clear();choiceFilteredCollapsed.clear();}
+    if(choicePackBinding!==binding){choicePackBinding=binding;choicePackFilter=null;choiceExpanded.clear();choiceFilteredCollapsed.clear();choiceOnlySelected.checked=false;choiceSingle.checked=false;}
     const packs=(flow.packState?.packs || []).filter(p=>!flow.packReason(p.id));
     const ids=new Set(packs.map(p=>p.id));if(choicePackFilter!==null)choicePackFilter=new Set([...choicePackFilter].filter(id=>ids.has(id)));
     const signature=JSON.stringify(packs.map(p=>[p.id,p.name]));
     if(choicePackSignature!==signature){choicePackSignature=signature;packTags.replaceChildren();for(const pack of packs){const label=document.createElement('label');label.className='spark-pack-filter';const check=document.createElement('input');check.type='checkbox';check.dataset.choicePack=pack.id;check.setAttribute('aria-label','筛选创作包：'+pack.name);const text=document.createElement('span');text.textContent=pack.name;label.append(check,text);check.addEventListener('change',()=>{choicePackFilter ??= new Set(packs.map(p=>p.id));if(check.checked)choicePackFilter.add(pack.id);else choicePackFilter.delete(pack.id);drawChoicePacks();filterChoices();});packTags.append(label);}}
     for(const check of packTags.querySelectorAll('input')){check.checked=choicePackFilter===null || choicePackFilter.has(check.dataset.choicePack);check.closest('label').dataset.checked=String(check.checked);}
 }
-function visibleChoiceItems(){return [...selectionNodes('.spark-choice-row')].filter(row=>!row.hidden && !row.closest('[data-choice-category]').hidden).map(row=>{const check=row.querySelector('[data-id]');return {id:check.dataset.id,type:check.dataset.type,unavailable:check.dataset.unavailable==='true',check};});}
+const choiceOnlySelected=document.createElement('input'),choiceSingle=document.createElement('input');
+for(const [input,title] of [[choiceOnlySelected,'仅看已选'],[choiceSingle,'单项测试']]){
+    input.type='checkbox';input.setAttribute('aria-label',title);const label=document.createElement('label');label.className='spark-inline-toggle';label.append(input,document.createTextNode(title));choiceFilters.append(label);input.addEventListener('change',filterChoices);
+}
+const expandTools=document.createElement('div');expandTools.className='spark-text-actions';
+for(const [text,open] of [['全部展开',true],['全部折叠',false]])expandTools.append(action(text,()=>{
+    const filtering=choicesFiltering();
+    for(const group of selectionNodes('[data-choice-category]'))if(!group.hidden){const name=group.dataset.choiceCategory;if(filtering){if(open)choiceFilteredCollapsed.delete(name);else choiceFilteredCollapsed.add(name);}else{if(open)choiceExpanded.add(name);else choiceExpanded.delete(name);}}
+    filterChoices();
+}));find('[data-choices]').before(expandTools);
+function choicesFiltering(){return !!(find('[data-choice-search]').value.trim() || choiceType.value || choicePosition.value || choicePackFilter!==null || choiceOnlySelected.checked);}
+function matchesChoice(item){
+    const availablePacks=new Set((flow.packState?.packs || []).filter(p=>!flow.packReason(p.id)).map(p=>p.id));
+    return (!choiceOnlySelected.checked || item.check.checked) && matchesMaterialFilters({search:item.dataset.choiceSearchText,type:item.dataset.choiceType,position:item.dataset.position,packId:item.dataset.packId},{query:find('[data-choice-search]').value.trim().toLocaleLowerCase(),type:choiceType.value,position:choicePosition.value,packIds:choicePackFilter===null?availablePacks:choicePackFilter});
+}
+function visibleChoiceItems(){return [...choiceRecords.values()].filter(matchesChoice).map(item=>({id:item.check.dataset.id,type:item.check.dataset.type,unavailable:item.check.dataset.unavailable==='true',check:item.check}));}
+function changeRoundChoice(id,value){
+    const checks=selectionNodes('[data-id]');
+    const target=checks.find(check=>check.dataset.id===id);if(!target || (value && target.dataset.unavailable==='true')){notify('只能选择当前可用的条目',true);return;}
+    if(choiceSingle.checked && value)for(const check of checks)if(check.dataset.id!==id && flow.policies()[check.dataset.id]==='required')flow.setTurnPolicy(check.dataset.id,'auto',check.dataset.type);
+    if(!selectRoundMaterial(checks,id,value,choiceSingle.checked)){notify('只能选择当前可用的条目',true);return;}
+    saveDraftFromControls();renderSelected();
+}
 function bulkVisibleChoices(select){
     if(!settings().enabled)return;
     const visible=visibleChoiceItems();
@@ -197,95 +279,120 @@ function bulkVisibleChoices(select){
         void renderPlan().catch(e=>notify(e.message,true));
     }
 }
-function filterChoices(){
-    const query=find('[data-choice-search]').value.trim().toLocaleLowerCase();
-    const availablePacks=new Set((flow.packState?.packs || []).filter(p=>!flow.packReason(p.id)).map(p=>p.id));
-    const packIds=choicePackFilter===null?availablePacks:choicePackFilter;
-    const filtering=!!(query || choiceType.value || choicePosition.value || choicePackFilter!==null);
-    const key=JSON.stringify([query,choiceType.value,choicePosition.value,choicePackFilter===null?null:[...choicePackFilter].sort()]);if(choiceFilterKey!==key){choiceFilterKey=key;choiceFilteredCollapsed.clear();}
-    let visibleTotal=0;
-    for(const group of selectionNodes('[data-choice-category]')){
-        let visible=0;for(const row of group.querySelectorAll('[data-choice-search-text]')){row.hidden=!matchesMaterialFilters({search:row.dataset.choiceSearchText,type:row.dataset.choiceType,position:row.dataset.position,packId:row.dataset.packId},{query,type:choiceType.value,position:choicePosition.value,packIds});if(!row.hidden)visible++;}
-        visibleTotal+=visible;group.hidden=!visible;group.open=filtering?!!visible && !choiceFilteredCollapsed.has(group.dataset.choiceCategory):choiceExpanded.has(group.dataset.choiceCategory);
-        group.dataset.filtering=String(filtering);group.firstChild.textContent=`${group.dataset.choiceCategory} · ${visible} 项`;
+function drawChoiceGroup(group,items){
+    if(!selectionOpen || !group.open)return;
+    let position=0;
+    for(const item of items){
+        if(!matchesChoice(item)){if(item.node)item.node.hidden=true;continue;}
+        const row=item.node ||= item.build();row.hidden=false;
+        if(group.lastChild.children[position]!==row)group.lastChild.insertBefore(row,group.lastChild.children[position] || null);position++;
+        row.querySelector('[data-policy-id]').value=flow.policies()[item.check.dataset.id] || 'auto';
     }
-    const total=selectionNodes('[data-id]:checked').length;selectionFooter.textContent=`全部已选 ${total} 项`;choiceVisible.textContent=`当前显示 ${visibleTotal} 项`;
-    choiceEmpty.hidden=!!visibleTotal || !selectionNodes('[data-id]').length;
-    const manual=flow.mode()==='manual';bulkButtons[0].textContent=manual?'全选可见素材':'可见素材全部必选';bulkButtons[1].textContent=manual?'取消选择可见素材':'可见素材全部排除';for(const button of bulkButtons)button.disabled=!settings().enabled || !visibleTotal;
-    selectionHelp.hidden=manual;if(manual)selectionHelp.open=false;
 }
-async function renderPlan() {
-    const render = ++planRender;
-    const model=await generationModel(context),tags=settings().modelTags || [];
-    if(render!==planRender)return;renderModelBadge(model,tags);
-    let carrierReady=true;
-    try {await flow.loadPackState();await renderDiscoverySettings();}
-    catch(e){carrierReady=false;flow.packState=null;carrierStatus.textContent='绑定世界书不存在或无法读取：'+e.message;}
-    for(const row of panel.querySelectorAll('[data-prompt-key]')){
-        const input=row.querySelector('textarea');if(document.activeElement!==input && input.value!==settings().prompts[row.dataset.promptKey]){input.value=settings().prompts[row.dataset.promptKey];input.dispatchEvent(new Event('spark-text-refresh'));}
+function renderPickerSelected(){
+    if(!selectionOpen)return;
+    const checks=selectionNodes('[data-id]:checked'),keep=new Set(checks.map(c=>c.dataset.id));
+    for(const item of [...trayItems.children])if(!keep.has(item.dataset.pickerSelectedId))item.remove();
+    for(const check of checks){
+        let item=[...trayItems.children].find(n=>n.dataset.pickerSelectedId===check.dataset.id);
+        if(!item){item=document.createElement('span');item.className='spark-selected-item';item.dataset.pickerSelectedId=check.dataset.id;
+            const title=action('',()=>choiceRecords.get(check.dataset.id)?.check.sparkActions.view()),remove=action('×',()=>{if(flow.policies()[check.dataset.id]==='required')flow.setTurnPolicy(check.dataset.id,'auto',check.dataset.type);changeRoundChoice(check.dataset.id,false);});
+            title.dataset.skillType=check.dataset.type;item.append(title,remove);trayItems.append(item);
+        }
+        item.firstChild.textContent=check.dataset.skillTitle;item.lastChild.setAttribute('aria-label','取消选择：'+check.dataset.skillTitle);
     }
-    features.renderHistory();
-    drawChoicePacks();const plan = flow.current();
-    displayedPlanId=plan?.id || null;
-    view.dirty = plan?.applied===false;
-    workspace.render(plan,flow.store().history.find(r=>r.generation?.chat===flow.chatKey() && r.generation.turn===plan?.turn));
-    find('[data-plan-summary]').hidden=true;find('[data-plan-summary]').textContent = plan ? `${plan.applied!==false?'方案已应用':'有未应用修改'}${plan.consumed?' · 已用于正文生成':''} · ${plan.source==='manual'?'手动':'AI'}${plan.frozenInjection?' · 使用历史正文快照':''} · Reasoning Skill ${plan.selected.reasoning.length} 项 · 火花 ${plan.selected.spark.length} 项${plan.requiredIds?.length?' · 原规划必选 '+plan.requiredIds.length+' / AI 自主 '+((plan.original?.selected.reasoning.length || 0)+(plan.original?.selected.spark.length || 0)):''}` : '可直接调整选材或填写指导，创建本轮方案。';
-    find('[data-raw]').textContent = plan?.raw || '';
-    find('[data-current-debug]').hidden=false;
-    syncView();
-    const box = find('[data-choices]');
+    trayCount.textContent=`已选 ${checks.length} 项`;clearSelection.disabled=!checks.length;
+}
+function filterChoices(){
+    const filtering=choicesFiltering();
+    const key=JSON.stringify([find('[data-choice-search]').value.trim(),choiceType.value,choicePosition.value,choiceOnlySelected.checked,choicePackFilter===null?null:[...choicePackFilter].sort()]);
+    if(choiceFilterKey!==key){choiceFilterKey=key;choiceFilteredCollapsed.clear();}
+    let visibleTotal=0;
+    const byCategory=new Map();for(const item of choiceRecords.values()){if(!byCategory.has(item.category))byCategory.set(item.category,[]);byCategory.get(item.category).push(item);}
+    for(const group of selectionNodes('[data-choice-category]')){
+        const name=group.dataset.choiceCategory,items=byCategory.get(name) || [],visible=items.filter(matchesChoice).length;
+        visibleTotal+=visible;group.hidden=!visible;group.open=filtering?!!visible && !choiceFilteredCollapsed.has(name):choiceExpanded.has(name);
+        group.dataset.filtering=String(filtering);group.firstChild.textContent=`${name} · ${items.length} 项 · 已选 ${items.filter(item=>item.check.checked).length}`;
+        drawChoiceGroup(group,items);
+    }
+    const total=selectionNodes('[data-id]:checked').length;selectionFooter.textContent=`全部已选 ${total} 项 · 返回后应用本轮方案`;choiceVisible.textContent=`当前显示 ${visibleTotal} 项`;
+    choiceEmpty.hidden=!!visibleTotal || !choiceRecords.size;
+    const manual=flow.mode()==='manual';bulkButtons[0].textContent=manual?'全选匹配素材':'匹配素材全部必选';bulkButtons[1].textContent=manual?'取消选择匹配素材':'匹配素材全部排除';
+    for(const button of bulkButtons)button.disabled=!settings().enabled || !visibleTotal;
+    bulkButtons[0].hidden=choiceSingle.checked;
+    selectionHelp.hidden=manual;if(manual)selectionHelp.open=false;
+    renderPickerSelected();
+}
+let currentSignature;
+async function renderPlanContent() {
+    const render = ++planRender,binding=JSON.stringify([flow.chatKey(),settings().world]);
+    const valid=()=>render===planRender && regionVisible('current') && binding===JSON.stringify([flow.chatKey(),settings().world]);
+    const model=await generationModel(context),tags=settings().modelTags || [];
+    if(!valid())return;
+    let carrierReady=true;
+    try {await flow.loadPackState();}
+    catch(e){carrierReady=false;flow.packState=null;}
     let skills=[];
-    try {skills=settings().world && carrierReady?await world.skills():[];if(carrierReady)carrierStatus.textContent=flow.syncError?'镜像同步异常：'+flow.syncError:settings().world?'注入载体已就绪':'尚未配置注入载体';}
-    catch(e){carrierStatus.textContent='绑定世界书不存在或无法读取：'+e.message;flow.packState=null;}
-    settingsDirectory.render();
-    if (render !== planRender) return;
-    find('[data-library-summary]').textContent = settings().world ? `${settings().world} · ${skills.length} 项条目` : '请先在设置中绑定世界书。';
-    if(render!==planRender)return;
+    try {skills=settings().world && carrierReady?await world.skills():[];}
+    catch(e){carrierReady=false;flow.packState=null;}
+    if(!valid())return;
+    const plan=flow.current(),revision=plan?.revision;
+    const record=flow.store().history.find(r=>r.generation?.chat===flow.chatKey() && r.generation.turn===plan?.turn);
+    const signature=JSON.stringify([flow.chatKey(),settings().world,model,tags,skills,flow.packState,flow.store().enabledPackIds,plan,record?.generation,flow.policies(),flow.mode(),settings().enabled]);
+    if(currentSignature===signature){workspace.refreshMaterials();return;}
+    const box=find('[data-choices]');
     const currentSkills=skills.filter(s=>!flow.packReason(s.packId) || [...(plan?.selected.reasoning || []),...(plan?.selected.spark || [])].includes(s.id));
     const selectedIds=new Set([...(plan?.selected.reasoning || []),...(plan?.selected.spark || [])]);
     for(const entry of plan?.entries || []) {
         const meta=entry[KEY];
         if(meta?.kind==='skill' && selectedIds.has(meta.id) && !skills.some(s=>s.id===meta.id)) currentSkills.push({id:meta.id,packId:meta.packId,type:meta.type,title:entry.comment || '历史条目',body:entry.content,recommendation:meta.recommendation,versions:meta.versions,native:entry,category:meta.category || '历史快照',fromSnapshot:true});
     }
-    const categoryGroups=new Map();
+    const categoryGroups=new Map([...box.querySelectorAll(':scope > [data-choice-category]')].map(node=>[node.dataset.choiceCategory,node]));
     const diagnosticEntries=plan && carrierReady && settings().world?await world.entries():[];
     const effectivePlan=plan?{...plan,entries:flow.effectiveEntries(plan.entries || [],diagnosticEntries)}:null;
-    if(render!==planRender)return;
+    if(!valid() || flow.current()?.id!==plan?.id || flow.current()?.revision!==revision)return;
     const diagnostics=plan?.frozenInjection?{...plan.frozenInjection.model,skills:[]}:plan?flow.resolveEntries(effectivePlan,model,tags,diagnosticEntries).resolution:null;
     const unavailable=diagnostics?.skills.filter(s=>s.reason) || [];
+    const currentPage=find('[data-page=current]'),scroll=currentPage.scrollTop,selectionScroll=selectionBody.parentElement.scrollTop;
+    view.dirty=plan?.applied===false;
+    workspace.render(plan,record);features.renderOverview(skills);drawChoicePacks();
+    find('[data-plan-summary]').hidden=true;
+    const raw=plan?.raw || '';if(find('[data-raw]').textContent!==raw)find('[data-raw]').textContent=raw;
+    find('[data-current-debug]').hidden=!raw.trim();
     find('[data-unavailable-summary]').textContent=unavailable.length?'保留当前选择；实际生成将跳过：'+unavailable.map(s=>`${s.title || s.id}（${s.reason}）`).join('；'):'';
     find('[data-unavailable-summary]').hidden=!unavailable.length;
-    const currentPage=find('[data-page=current]'),scroll=currentPage.scrollTop;
-    const choicesSignature=JSON.stringify([flow.chatKey(),settings().world,model.modelId,tags,currentSkills,plan?.id,plan?.revision,plan?.selected,flow.policies(),flow.mode()]);
-    if(choicesSignature!==displayedChoicesSignature){displayedChoicesSignature=choicesSignature;for(const dispose of choiceDisposers)dispose();choiceDisposers=[];box.replaceChildren();
+    const choicesSignature=JSON.stringify([flow.chatKey(),settings().world,model.modelId,tags,currentSkills,flow.store().enabledPackIds,plan?.id,plan?.revision,plan?.selected,flow.policies(),flow.mode()]);
+    if(choicesSignature!==displayedChoicesSignature){displayedChoicesSignature=choicesSignature;controlsRevision++;
+    const oldRows=new Map(choiceRecords),retained=new Set();
+    for(const hint of box.querySelectorAll(':scope > .spark-hint'))hint.remove();
     for(const source of currentSkills.sort((a,b)=>(a.type==='reasoning'?0:1)-(b.type==='reasoning'?0:1))) {
         const skill=source;
         const historical=plan?.frozenInjection?.items.find(i=>i.kind==='skill' && i.id===skill.id);
-        const r=historical?{version:{id:historical.versionId,body:historical.content},label:historical.versionLabel}:resolveVersion(skill,model.modelId,tags), unavailable=!historical && (!r.version || skill.enabled===false || skill.fromSnapshot || !!flow.packReason(skill.packId));
+        const historicalEcot=plan?.frozenInjection?.items.find(i=>i.kind==='ecot' && i.skillId===skill.id);
+        const r=historical?{version:{id:historical.versionId,body:historical.content,ecotEnabled:!!historicalEcot,ecotText:historicalEcot?.content,ecotOutlet:historicalEcot?.entry?.outletName},label:historical.versionLabel}:resolveVersion(skill,model.modelId,tags), unavailable=!historical && (!r.version || skill.enabled===false || skill.fromSnapshot || !!flow.packReason(skill.packId));
         let group=categoryGroups.get(skill.category || '未分类');
         if(!group){
             group=document.createElement('details');group.className='spark-fold spark-category';group.dataset.choiceCategory=skill.category || '未分类';
             const summary=document.createElement('summary'),items=document.createElement('div');items.className='spark-category-items';group.append(summary,items);box.append(group);categoryGroups.set(group.dataset.choiceCategory,group);
-            if(!choiceKnown.has(group.dataset.choiceCategory)){choiceKnown.add(group.dataset.choiceCategory);choiceExpanded.add(group.dataset.choiceCategory);}
-            summary.addEventListener('click',event=>{event.preventDefault();group.open=!group.open;const name=group.dataset.choiceCategory;if(group.dataset.filtering==='true'){if(group.open)choiceFilteredCollapsed.delete(name);else choiceFilteredCollapsed.add(name);}else{if(group.open)choiceExpanded.add(name);else choiceExpanded.delete(name);}});
+
+            summary.addEventListener('click',event=>{event.preventDefault();group.open=!group.open;const name=group.dataset.choiceCategory;if(group.dataset.filtering==='true'){if(group.open)choiceFilteredCollapsed.delete(name);else choiceFilteredCollapsed.add(name);}else{if(group.open)choiceExpanded.add(name);else choiceExpanded.delete(name);}filterChoices();});
         }
         const packName=flow.packState?.packs.find(p=>p.id===skill.packId)?.name || '';
-        const row=document.createElement('div');row.className='spark-choice-row';row.dataset.choiceSearchText=[skill.title,r.version?.recommendation,skill.category,packName].join(' ').toLocaleLowerCase();
-        const check=document.createElement('input');check.type='checkbox';check.dataset.id=skill.id;check.dataset.type=skill.type;check.dataset.unavailable=String(unavailable);
-        check.dataset.unavailable=String(unavailable || (!!plan?.frozenInjection && !historical));check.checked=selectedIds.has(skill.id);check.dataset.skillTitle=skill.title;check.setAttribute('aria-label','本轮选择：'+skill.title);
+        const rowSignature=JSON.stringify([skill,model.modelId,tags,flow.mode(),historical,historicalEcot,!!plan?.frozenInjection,flow.packReason(skill.packId),packName]);
+        const previous=oldRows.get(skill.id);retained.add(skill.id);
+        if(previous?.sparkSignature===rowSignature){previous.check.checked=selectedIds.has(skill.id);continue;}
+        previous?.node?.sparkDispose?.();previous?.node?.remove();
+        const row={dataset:{},category:skill.category || '未分类'};row.dataset.choiceSearchText=[skill.title,r.version?.recommendation,skill.category,packName].join(' ').toLocaleLowerCase();
+        const check=choiceControl({});row.check=check;check.dataset.id=skill.id;check.dataset.type=skill.type;check.dataset.unavailable=String(unavailable);
+        check.dataset.unavailable=String(unavailable || (!!plan?.frozenInjection && !historical));check.disabled=!settings().enabled || check.dataset.unavailable==='true';check.checked=selectedIds.has(skill.id);check.dataset.skillTitle=skill.title;check.setAttribute('aria-label','本轮选择：'+skill.title);
         check.hidden=flow.mode()!=='manual';check.dataset.insertion=insertionTag(historical?.entry || skill.native);
         row.dataset.choiceType=skill.type;row.dataset.position=String((historical?.entry || skill.native)?.position ?? '');
         row.dataset.packId=skill.packId || '';if(plan?.frozenInjection && !historical)check.dataset.snapshotAbsent='true';
-        const policy=document.createElement('select');policy.dataset.policyId=skill.id;policy.setAttribute('aria-label','本轮选择策略：'+skill.title);
-        for(const [value,text] of [['auto','自动'],['required','必选'],['excluded','排除']]){const option=document.createElement('option');option.value=value;option.textContent=text;option.disabled=value==='required' && (unavailable || (!!plan?.frozenInjection && !historical));policy.append(option);}
-        policy.value=flow.policies()[skill.id] || 'auto';policy.hidden=flow.mode()==='manual';
-        policy.addEventListener('change',()=>{flow.setTurnPolicy(skill.id,policy.value,skill.type);void renderPlan().catch(e=>notify(e.message,true));});
-        const title=document.createElement('button');title.type='button';title.className='spark-button spark-title-button';title.textContent=skill.title;title.dataset.skillType=skill.type;
         const reason=plan?.frozenInjection && !historical?'历史快照中没有此素材':skill.fromSnapshot?'条目已删除或不在当前绑定世界书中':flow.packReason(skill.packId) || (skill.enabled===false?'条目已设为不可选':r.reason);
-        title.title=[skill.type==='reasoning'?(hasEcot(skill,r.version)?'Reasoning · 含 ECoT':'Reasoning Skill'):'火花',reason || r.label,r.warning].filter(Boolean).join(' · ');
-        row.dataset.unavailable=String(unavailable);
+        check.dataset.ecot=String(hasEcot(skill,r.version) && !unavailable);
         const selection=()=>{
-            if(historical)return {used:{content:historical.content},versionId:historical.versionId,version:{id:historical.versionId,body:historical.content},label:historical.versionLabel};
+            const plan=flow.current();
+            if(historical)return {used:{content:historical.content},versionId:historical.versionId,version:r.version,label:historical.versionLabel};
             const editingDraft=!!flow.pending || plan?.applied===false || plan?.next;
             const execution=!editingDraft && flow.lastActivation?.id===plan?.id?flow.lastActivation:null;
             const used=execution?.entries.find(e=>e[KEY]?.kind==='skill' && e[KEY].id===skill.id);
@@ -304,30 +411,42 @@ async function renderPlan() {
             }});},
             edit:async()=>{try{await features.editSkill(skill.id,selection().versionId);}catch(e){notify(e.message,true);}},
         };
-        choiceDisposers.push(selectedEntryActions(title,{view:()=>check.sparkActions.view(),edit:()=>check.sparkActions.edit()}));
-        const edit=document.createElement('button');edit.type='button';edit.className='spark-button spark-entry-edit';edit.textContent='✎';edit.setAttribute('aria-label','编辑：'+skill.title);edit.addEventListener('click',()=>void check.sparkActions.edit());
-        const main=document.createElement('div');main.className='spark-choice-main';const detail=document.createElement('small');detail.textContent=[packName,check.dataset.insertion,reason].filter(Boolean).join(' · ');main.append(title,detail);
-        const checkLabel=document.createElement('label');checkLabel.className='spark-choice-check';checkLabel.hidden=check.hidden;checkLabel.append(check);check.hidden=false;
-        row.dataset.mode=flow.mode();row.append(checkLabel,main,policy,edit);group.lastChild.append(row);
+        row.sparkSignature=rowSignature;
+        row.build=()=>{
+            const row=document.createElement('div');row.className='spark-choice-row';
+            const policy=document.createElement('select');policy.dataset.policyId=skill.id;policy.setAttribute('aria-label','本轮选择策略：'+skill.title);
+            for(const [value,text] of [['auto','自动'],['required','必选'],['excluded','排除']]){const option=document.createElement('option');option.value=value;option.textContent=text;option.disabled=value==='required' && (unavailable || (!!plan?.frozenInjection && !historical));policy.append(option);}
+            policy.value=flow.policies()[skill.id] || 'auto';policy.hidden=flow.mode()==='manual';
+            policy.addEventListener('change',()=>{if(policy.value==='required' && choiceSingle.checked)changeRoundChoice(skill.id,true);flow.setTurnPolicy(skill.id,policy.value,skill.type);void renderPlan().catch(e=>notify(e.message,true));});
+            const title=document.createElement('button');title.type='button';title.className='spark-button spark-title-button';title.textContent=skill.title;title.dataset.skillType=skill.type;
+            title.title=[skill.type==='reasoning'?'Reasoning Skill':'火花',hasEcot(skill,r.version)?'含 ECoT':'',reason || r.label,r.warning].filter(Boolean).join(' · ');
+            row.sparkDispose=selectedEntryActions(title,{view:()=>check.sparkActions.view(),edit:()=>check.sparkActions.edit()});
+            const edit=document.createElement('button');edit.type='button';edit.className='spark-button spark-entry-edit';edit.textContent='✎';edit.setAttribute('aria-label','编辑：'+skill.title);edit.addEventListener('click',()=>void check.sparkActions.edit());
+            const main=document.createElement('div');main.className='spark-choice-main';const detail=document.createElement('small');detail.textContent=[packName,check.dataset.insertion,reason].filter(Boolean).join(' · ');main.append(title,detail);
+            const checkLabel=document.createElement('label');checkLabel.className='spark-choice-check';checkLabel.hidden=check.hidden;const input=document.createElement('input');input.type='checkbox';check.mount(input);input.addEventListener('change',event=>{event.stopPropagation();changeRoundChoice(skill.id,input.checked);});checkLabel.append(input);
+            row.dataset.mode=flow.mode();row.append(checkLabel,main,policy,edit);return row;
+        };
+        choiceRecords.set(skill.id,row);
     }
+    for(const [id,row] of oldRows)if(!retained.has(id)){row.node?.sparkDispose?.();row.node?.remove();choiceRecords.delete(id);}
+    for(const [name,group] of categoryGroups)if(!currentSkills.some(skill=>(skill.category || '未分类')===name))group.remove();
     if(!currentSkills.length){const hint=document.createElement('p');hint.className='spark-hint';hint.textContent='暂无素材，请在创作库中录入。';box.append(hint);}
     }
-    filterChoices();
-    renderSelected(); syncView();currentPage.scrollTop=scroll;await features.render(skills,carrierReady);
+    renderSelected();currentPage.scrollTop=scroll;selectionBody.parentElement.scrollTop=selectionScroll;currentSignature=signature;
 }
 
 let selectedDisposers=[];
 function renderSelected() {
     filterChoices();
     const selected = find('[data-selected]'),checksById=new Map([...selectionNodes('[data-id]:checked')].map(check=>[check.dataset.id,check]));
-    find('[data-selection-count]').textContent=`${checksById.size} 项`;
+    find('[data-selection-count]').textContent=`${checksById.size} 项 · 附加 ECoT ${[...checksById.values()].filter(check=>check.dataset.ecot==='true').length}`;
     const signature=JSON.stringify([...checksById.values()].map(check=>[check.dataset.id,check.dataset.type,check.dataset.skillTitle,check.dataset.insertion]));
-    if(selected.dataset.signature===signature){
+    if(selected.sparkSignature===signature){
         for(const chip of selected.querySelectorAll('[data-selected-id]'))chip.sparkActions=checksById.get(chip.dataset.selectedId).sparkActions;
         return;
     }
     for(const dispose of selectedDisposers)dispose();selectedDisposers=[];
-    selected.dataset.signature=signature;selected.replaceChildren();
+    selected.sparkSignature=signature;selected.replaceChildren();
     for(const [type,name] of [['reasoning','Reasoning Skill'],['spark','火花']]) {
         const checks=[...selectionNodes('[data-id]:checked')].filter(c=>c.dataset.type===type);
         if(!checks.length)continue;
@@ -350,9 +469,11 @@ function renderSelected() {
     if (!selected.childElementCount) { const hint = document.createElement('p'); hint.className = 'spark-hint'; hint.textContent = '暂无已选条目'; selected.append(hint); }
 }
 
-function syncView() {
-    syncControlColors(panel);
+let viewSignature;
+function updateView() {
     const plan = flow.current();
+    const signature=JSON.stringify([controlsRevision,settings().enabled,flow.mode(),flow.policies(),!!flow.pending,!!flow.run,!!flow.active,!!flow.launching,view.phase,view.error,view.notice,view.dirty,plan && [plan.id,plan.applied,plan.next,plan.consumed,plan.cancelled,plan.generationFailed,plan.awaitingReview,!!plan.original],context().chat.some(m=>m.is_user),context().chat.at(-1)?.is_user,flow.store().inheritManual]);
+    if(viewSignature===signature)return;viewSignature=signature;
     find('[data-policy-bar]').hidden=flow.mode()==='manual';
     const policyValues=Object.values(flow.policies());find('[data-policy-summary]').textContent=`必选 ${policyValues.filter(v=>v==='required').length} · 排除 ${policyValues.filter(v=>v==='excluded').length}`;find('[data-policy-bar]').hidden=flow.mode()==='manual' || !policyValues.length;
     find('[data-action=regenerate-story]').hidden=!plan || !!flow.pending;
@@ -377,7 +498,7 @@ function syncView() {
     find('[data-setting=runMode]').value = flow.mode();
     for(const button of find('[data-mode-switch]').children)button.setAttribute('aria-pressed',String(button.dataset.mode===flow.mode()));
     inherit.checked=flow.store().inheritManual!==false;inheritLabel.hidden=flow.mode()!=='manual';
-    for(const name of ['only','replan','replan-generate','regenerate-story'])find(`[data-action=${name}]`).disabled=!settings().enabled || !!flow.run || !!flow.active || !!flow.launching || !!flow.pending || state.cancel;
+    for(const name of ['only','replan','replan-generate','regenerate-story'])find(`[data-action=${name}]`).disabled=!settings().enabled || !!flow.run || !!flow.active || !!flow.launching || (!!flow.pending && name!=='replan') || (state.cancel && !flow.pending);
     find('[data-action=regenerate-story]').classList.toggle('spark-primary',!!plan && plan.applied!==false && !state.cancel);
     if(state.busy || flow.run || flow.active)find('[data-status]').textContent='已发出的请求使用执行快照；修改用于后续尚未装配的请求。';
 }
@@ -385,22 +506,13 @@ function saveDraftFromControls() {
     planRender++; // A late asset-list refresh must not overwrite a newer edit.
     const selected={reasoning:[],spark:[]};
     for(const check of selectionNodes('[data-id]:checked'))selected[check.dataset.type].push(check.dataset.id);
-    const draft=flow.editDraft({selected,discovery:flow.current()?.discovery || ''});
-    displayedPlanId=draft.id;view.dirty=true;syncView();
+    flow.editDraft({selected,discovery:flow.current()?.discovery || ''});
+    view.dirty=true;syncView();
 }
 
-function handleSelectionChange(event) {
-    if (event.target.matches('[data-id]')) {
-        const check=event.target;
-        if(check.checked && check.dataset.unavailable==='true') {
-            check.checked=false;notify('只能选择当前可用的条目',true);
-        }
-        saveDraftFromControls();renderSelected();
-    }
-}
-panel.addEventListener('change',handleSelectionChange);selectionContainer.addEventListener('change',event=>{if(!panel.contains(event.target))handleSelectionChange(event);});
-
+let booksSignature;
 function refreshBooks() {
+    const signature=JSON.stringify([settings().world,context().getWorldInfoNames()]);if(booksSignature===signature)return;booksSignature=signature;
     const select = find('[data-world]'); select.replaceChildren();
     for (const name of ['', ...context().getWorldInfoNames()]) {
         const option = document.createElement('option'); option.value = name; option.textContent = name || '请选择世界书'; select.append(option);
@@ -418,6 +530,7 @@ for (const input of panel.querySelectorAll('[data-setting]')) {
         if(key==='contextMode') find('[data-planner-preset-row]').hidden=input.value!=='standalone';
         if (key === 'enabled' && !input.checked) flow.cancel();
         context().saveSettingsDebounced();
+        void renderPlan('planner-setting:'+key,key==='runMode'?UI_REGIONS:['view','settings']);
         notify(key==='enabled'?(settings().enabled?'已启用':'已关闭：插件内容退出生成扫描'):'设置已保存');
     });
 }
@@ -487,13 +600,14 @@ panel.addEventListener('click', async event => {
 });
 function findInput() { return document.querySelector('#send_textarea'); }
 function switchTab(name) {
-    runFooter.hidden=name!=='current';
-    if(name==='settings') void renderDiscoverySettings().catch(e=>notify(e.message,true));
+    activePage=name;runFooter.hidden=name!=='current';
+    panel.classList.toggle('spark-settings-active',name==='settings' && find('[data-page=settings]').classList.contains('spark-subpage-open'));
     for (const tab of panel.querySelectorAll('[data-tab]')) {
         const active = tab.dataset.tab === name;
         tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1;
     }
     for (const page of panel.querySelectorAll('[data-page]')) {if(!page.hidden)page.sparkScroll=page.scrollTop;page.hidden = page.dataset.page !== name;if(!page.hidden)page.scrollTop=page.sparkScroll || 0;}
+    void renderPlan('tab:'+name,[name,...(name==='library'?['modules']:[]),'view']);
 }
 find('[role=tablist]').addEventListener('keydown', event => {
     const tabs = [...panel.querySelectorAll('[data-tab]')];
@@ -536,7 +650,7 @@ c.eventSource.on(events.GENERATION_ENDED, () => {
         view.phase = null; view.active = false; syncView();
         flow.finishGeneration(view.received && !failedStream);
         void flow.settleReply(view.received && !failedStream).catch(e=>notify(e.message,true));
-        void renderPlan().catch(e=>notify(e.message,true));
+        void renderPlan('generation-ended').catch(e=>notify(e.message,true));
         // Persist the retryable plan before recovery saves and reloads the chat.
         void recovery.finish(failedStream).catch(e => notify(e.message, true));
     }, 0);
@@ -553,11 +667,23 @@ c.eventSource.on(events.CHAT_CHANGED, () => {
     flow.lastRequest = null;
     view.execution++; view.phase = null; view.active = false; view.error = false; view.notice = ''; view.dirty = false;
     flow.recoverInterrupted();
-    void renderPlan().catch(e => notify(e.message, true));
+    void renderPlan('chat-change').catch(e => notify(e.message, true));
 });
-c.eventSource.on(events.MESSAGE_RECEIVED, () => { view.received = true; recovery.received(); void renderPlan().catch(e => notify(e.message, true)); });
+c.eventSource.on(events.MESSAGE_RECEIVED, () => { view.received = true; recovery.received(); void renderPlan('message-received').catch(e => notify(e.message, true)); });
 find('[data-preset-preview]').textContent=settings().plannerPreset;
 find('[data-edit-preset]').addEventListener('click',()=>void editDialog(context,{title:'独立 Planner 基础预设',tokenTarget:'planner',fields:{text:{label:'基础预设',type:'textarea',value:settings().plannerPreset}},notify,submit:v=>{settings().plannerPreset=v.text;context().saveSettingsDebounced();find('[data-preset-preview]').textContent=v.text;notify('基础预设已保存');}}));
-for(const name of ['CHATCOMPLETION_MODEL_CHANGED','CHATCOMPLETION_SOURCE_CHANGED','MAIN_API_CHANGED','SETTINGS_UPDATED'])if(events[name])c.eventSource.on(events[name],()=>{if(!flow.run)void renderPlan().catch(e=>notify(e.message,true));});
-renderPrompts(); refreshBooks();flow.recoverInterrupted();
-void renderPlan().catch(e => notify(e.message, true));
+async function hostSettingsUpdated(reason){
+    const delta=settingsChanges(settingsSnapshot,settings());settingsSnapshot=delta.next;
+    const model=await generationModel(context),nextModel=JSON.stringify(model);
+    const modelChanged=modelSignature!==undefined && modelSignature!==nextModel;modelSignature=nextModel;
+    // Theme changes have their own observer; unrelated saves do no UI work.
+    const regions=settingsRegions(delta.changed,modelChanged);
+    if(regions.length)await renderQueue.request(reason,regions);
+}
+for(const name of ['CHATCOMPLETION_MODEL_CHANGED','CHATCOMPLETION_SOURCE_CHANGED','MAIN_API_CHANGED','SETTINGS_UPDATED'])if(events[name])c.eventSource.on(events[name],()=>void hostSettingsUpdated(name).catch(e=>notify(e.message,true)));
+if(events.WORLDINFO_UPDATED)c.eventSource.on(events.WORLDINFO_UPDATED,name=>{if(name===settings().world)void renderPlan('bound-world-update',UI_REGIONS.filter(region=>region!=='history'));});
+panel.addEventListener('spark-library-page',()=>void renderPlan('library-tab',['library','modules']));
+panel.addEventListener('spark-settings-page',()=>void renderPlan('settings-detail',['settings']));
+panel.addEventListener('spark-prompts-visible',()=>{if(!find('[data-prompts]').childElementCount)renderPrompts();else for(const row of panel.querySelectorAll('[data-prompt-key]')){const input=row.querySelector('textarea'),value=settings().prompts[row.dataset.promptKey];if(input && document.activeElement!==input && input.value!==value){input.value=value;input.dispatchEvent(new Event('spark-text-refresh'));}}});
+refreshBooks();flow.recoverInterrupted();
+void renderPlan('initialize').catch(e => notify(e.message, true));

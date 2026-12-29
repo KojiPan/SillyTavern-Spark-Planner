@@ -94,7 +94,7 @@ export class Worldbook {
             const meta = parent[KEY];
             const versions = versionsOf({ versions: meta.versions, body: parent.content, recommendation: meta.recommendation });
             const children = owned.filter(e => e[KEY].kind === 'ecot' && e[KEY].skillId === meta.id);
-            const needed = meta.type === 'reasoning' && versions.some(v => v.ecotEnabled);
+            const needed = ['reasoning', 'spark'].includes(meta.type) && versions.some(v => v.ecotEnabled);
             if (!needed && !children.length) continue;
             let child = children[0];
             if (!child) {

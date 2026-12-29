@@ -8,13 +8,19 @@ export function action(text,run) {
     b.addEventListener('click',async()=>{if(b.disabled)return;b.disabled=true;try{await run();}finally{b.disabled=false;}});return b;
 }
 let modalCount=0, previousOverflow='';
+export function pageNavigation(title, { back, close }) {
+    const header=element('header',undefined,'spark-editor-head spark-page-navigation');
+    const previous=action('‹ 返回',back);previous.setAttribute('aria-label','返回上一级');
+    const exit=action('关闭',close);exit.setAttribute('aria-label','关闭'+title);
+    header.append(previous,element('h3',title),exit);return header;
+}
 export async function editDialog(context,{title,fields,submit,notify=()=>{},label='保存',readOnly=false,large=false,size='auto',setup,tokenTarget='generation',stayOpen=false}) {
     const c=context(), form=element('div',undefined,'spark-feature-form');
-    const header=element('header',undefined,'spark-editor-head'), heading=element('h3',title);
+    const header=pageNavigation(title,{back:()=>popup.completeCancelled(),close:()=>popup.completeCancelled()});
     const body=element('div',undefined,'spark-editor-body'), controls={}, rows={};
     let popup;
     const counters=[];
-    header.append(heading);form.append(header,body);
+    form.append(header,body);
     const values=()=>Object.fromEntries(Object.entries(controls).map(([key,input])=>[key,input.type==='checkbox'?input.checked:input.value]));
     const visibility=()=>{
         for(const [key,spec] of Object.entries(fields))rows[key].hidden=!!spec.when && !spec.when(values());
@@ -68,7 +74,6 @@ export async function editDialog(context,{title,fields,submit,notify=()=>{},labe
         } catch(e){error.textContent=e.message;notify(e.message,true);return false;}
         finally{busy=false;popup.buttonControls.inert=false;header.inert=false;body.inert=false;}
     }});
-    if(!readOnly)header.append(action('关闭',()=>popup.completeCancelled()));
     popup.dlg.classList.add('spark-feature-dialog','spark-editor-dialog');if(large)popup.dlg.classList.add('spark-text-dialog');
     popup.dlg.classList.add(large || size==='work'?'spark-work-dialog':size==='small' || (Object.keys(fields).length<=3 && !Object.values(fields).some(f=>f.type==='textarea'))?'spark-small-dialog':'spark-auto-dialog');
     popup.dlg.setAttribute('aria-label',title);
@@ -80,12 +85,10 @@ export async function editDialog(context,{title,fields,submit,notify=()=>{},labe
     for(let parent=active?.parentElement;parent;parent=parent.parentElement)scrollPositions.push([parent,parent.scrollTop,parent.scrollLeft]);
     const resize=()=>{
         const v=window.visualViewport, height=v?.height || innerHeight, width=v?.width || innerWidth;
-        popup.dlg.style.setProperty('--spark-editor-height',`${height*.9}px`);
-        popup.dlg.style.setProperty('--spark-view-width',`${width}px`);
         const rect=popup.dlg.getBoundingClientRect(), actualWidth=rect.width || Math.min(620,width-24);
-        const work=popup.dlg.classList.contains('spark-work-dialog'),actualHeight=popup.dlg.getBoundingClientRect().height || Math.min(300,height*.9);
-        popup.dlg.style.setProperty('--spark-editor-top',`${(v?.offsetTop || 0)+(work?height*.05:Math.max(height*.05,(height-actualHeight)/2))}px`);
-        popup.dlg.style.setProperty('--spark-editor-left',`${(v?.offsetLeft || 0)+Math.max(12,(width-actualWidth)/2)}px`);
+        const work=popup.dlg.classList.contains('spark-work-dialog'),actualHeight=rect.height || Math.min(300,height*.9);
+        const values={'--spark-editor-height':`${height*.9}px`,'--spark-view-width':`${width}px`,'--spark-editor-top':`${(v?.offsetTop || 0)+(work?height*.05:Math.max(height*.05,(height-actualHeight)/2))}px`,'--spark-editor-left':`${(v?.offsetLeft || 0)+Math.max(12,(width-actualWidth)/2)}px`};
+        for(const [key,value] of Object.entries(values))if(popup.dlg.style.getPropertyValue(key)!==value)popup.dlg.style.setProperty(key,value);
     };
     popup.onOpen=()=>{resize();syncControlColors(popup.dlg);};
     const observer=new ResizeObserver(resize);observer.observe(popup.dlg);

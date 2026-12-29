@@ -10,6 +10,7 @@
     "check:package": "node scripts/verify-package.mjs",
     "test:ux02": "node tests/ux02.e2e.mjs",
     "test:ux03": "node tests/ux03.e2e.mjs",
+    "test:creation": "node tests/creation-workflow.e2e.mjs",
     "test:round": "node tests/round-control.e2e.mjs",
     "test:guidance": "node tests/guidance-preview.e2e.mjs",
     "test:assets": "node tests/creative-assets-p2.e2e.mjs"

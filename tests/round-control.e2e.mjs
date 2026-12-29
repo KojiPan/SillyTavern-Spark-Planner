@@ -72,7 +72,7 @@ try {
     await reset('review');before=calls.length;await start('REVIEW_INPUT');
     await page.waitForFunction(()=>document.querySelector('#spark-planner').dataset.viewState==='review');
     assert.equal(calls.length,before+1);assert.equal(await page.locator('[data-guidance-reader]').evaluate(n=>n.sparkRaw),'FULL_GUIDANCE\n\nEXTRACTED_GUIDANCE');
-    await guidance('EDITED_CONFIRMED_GUIDANCE');await choices(()=>page.locator('[data-id=s]').uncheck());
+    await guidance('EDITED_CONFIRMED_GUIDANCE');await choices(()=>page.locator('[data-policy-id=s]').selectOption('excluded'));
     const raw=await page.locator('[data-raw]').textContent();assert.ok(raw.includes('PRIVATE_ANALYSIS'));
     await page.locator('[data-close]').click();await panel.waitFor({state:'hidden'});await open();assert.equal(await page.locator('[data-guidance-reader]').evaluate(n=>n.sparkRaw),'EDITED_CONFIRMED_GUIDANCE');
     await page.evaluate(async()=>{const skill=(await window.__roundWorld.skills()).find(s=>s.id==='r');await window.__roundWorld.upsert({...skill,body:'LATEST_CONFIRMED_BODY',versions:skill.versions.map(v=>({...v,body:'LATEST_CONFIRMED_BODY'}))});});
@@ -105,7 +105,7 @@ try {
     checks.push('replan replaces pending draft while preserving original generation');
     await reset('review');before=calls.length;await start('UNAVAILABLE_INPUT');await page.waitForFunction(()=>document.querySelector('#spark-planner').dataset.viewState==='review');
     await page.evaluate(async()=>{const skill=(await window.__roundWorld.skills()).find(s=>s.id==='r');await window.__roundWorld.upsert({...skill,enabled:false});});
-    await page.locator('[data-action=resume]').click();await page.waitForFunction(()=>!document.querySelector('[data-id=r]').checked);
+    await page.locator('[data-action=resume]').click();await page.waitForFunction(()=>!SillyTavern.getContext().chatMetadata.spark_planner.draft.selected.reasoning.includes('r'));
     assert.equal(calls.length,before+1);assert.equal(await panel.getAttribute('data-view-state'),'review');
     await page.locator('[data-action=resume]').click();await done();assert.equal(calls.length,before+2);assert.ok(!textOf(calls.at(-1)).includes('LATEST_CONFIRMED_BODY'));
     await page.evaluate(async()=>{const skill=(await window.__roundWorld.skills()).find(s=>s.id==='r');await window.__roundWorld.upsert({...skill,enabled:true});});
@@ -115,7 +115,7 @@ try {
     await reset('review');before=calls.length;await start('SWITCH_FROM_INPUT');await page.waitForFunction(()=>document.querySelector('#spark-planner').dataset.viewState==='review');
     await page.evaluate(async()=>{const c=SillyTavern.getContext();c.chatMetadata={world_info:c.extensionSettings.spark_planner.world,spark_planner:{plans:{},history:[]}};c.chat.splice(0);await c.eventSource.emit(c.eventTypes.CHAT_CHANGED);});
     await done();assert.equal(calls.length,before+1);assert.ok(!await page.locator('[data-action=resume]').isVisible());
-    await page.locator('[data-setting=runMode]').selectOption('manual');await start('SWITCH_TO_INPUT');await done();
+    await page.locator('[data-mode-switch] [data-mode=manual]').click();await page.locator('[data-action=apply]').click();await start('SWITCH_TO_INPUT');await done();
     assert.equal(calls.length,before+2);for(const text of ['REASONING_BODY','LATEST_CONFIRMED_BODY','SPARK_BODY','EXTRACTED_GUIDANCE'])assert.ok(!textOf(calls.at(-1)).includes(text));
     checks.push('chat-change event cancels pending generation and does not inject the old scheme');
     assert.ok(await page.evaluate(async()=>(await window.__roundWorld.entries()).filter(e=>e.spark_planner?.owner==='spark_planner').every(e=>e.disable)));

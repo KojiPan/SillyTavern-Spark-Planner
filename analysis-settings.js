@@ -49,7 +49,7 @@ export function installAnalysisSettings(root,context,settings,world,flow,refresh
         const version=++rendering, original=bound();
         const next=settings().world?await flow.analysisModules():[];
         const model=await generationModel(context);
-        if(version!==rendering || original.world!==settings().world || original.chat!==flow.chatKey())return;
+        if(version!==rendering || original.world!==settings().world || original.chat!==flow.chatKey() || panel.closest('[hidden]'))return;
         const signature=JSON.stringify([original,next,model.modelId,settings().modelTags,flow.packState?.defaultEnabledPackIds,flow.store().enabledPackIds,settings().analysisMigrationPending,flow.store().analysisModuleOrder]);
         if(lastSignature===signature)return;lastSignature=signature;
         modules=next;add.disabled=!settings().world;list.replaceChildren();migration.replaceChildren();
@@ -91,8 +91,9 @@ export function installAnalysisSettings(root,context,settings,world,flow,refresh
                 if(!dragging){if(Math.hypot(event.clientX-origin.x,event.clientY-origin.y)>10){clear();origin=null;}return;}
                 event.preventDefault();
                 const target=document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-analysis-module]');
-                if(target && target!==row && target.parentNode===list){const rect=target.getBoundingClientRect();list.insertBefore(row,event.clientY<rect.top+rect.height/2?target:target.nextSibling);}
+                const targetRect=target?.getBoundingClientRect();
                 const scroll=list.closest('[data-page]'),rect=scroll?.getBoundingClientRect();
+                if(target && target!==row && target.parentNode===list)list.insertBefore(row,event.clientY<targetRect.top+targetRect.height/2?target:target.nextSibling);
                 if(rect){if(event.clientY<rect.top+45)scroll.scrollTop-=18;else if(event.clientY>rect.bottom-45)scroll.scrollTop+=18;}
             });
             const finish=async event=>{

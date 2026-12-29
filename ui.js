@@ -1,4 +1,5 @@
 import { selectedEntryActions } from './selected-entry.js';
+import { measureRender } from './render-performance.js';
 // Small shared UI primitives; colors remain entirely owned by the Tavern theme.
 export function bindMaterialChip(chip,remove,{view,edit,deselect}) {
     const dispose=selectedEntryActions(chip,{view,edit});
@@ -26,11 +27,16 @@ export function controlPalette(color) {
     return {fill:`rgb(${rgb.join(' ')})`,ink:luminance>.179?'#000':'#fff'};
 }
 export function syncControlColors(root) {
+    return measureRender('syncControlColors', 'theme', () => syncPalette(root));
+}
+function syncPalette(root) {
     if(!root?.isConnected)return;
     let probe=root.querySelector(':scope > [data-control-probe]');
     if(!probe){probe=document.createElement('span');probe.hidden=true;probe.dataset.controlProbe='';probe.style.color='var(--spark-accent)';root.append(probe);}
     const palette=controlPalette(getComputedStyle(probe).color);
-    root.style.setProperty('--spark-control-fill',palette.fill);root.style.setProperty('--spark-control-ink',palette.ink);
+    for(const [key,value] of [['--spark-control-fill',palette.fill],['--spark-control-ink',palette.ink]]) {
+        if(root.style.getPropertyValue(key)!==value)root.style.setProperty(key,value);
+    }
 }
 export function moreMenu(label='更多'){
     const menu=document.createElement('details');menu.className='spark-more-menu';menu.dataset.moreMenu='';

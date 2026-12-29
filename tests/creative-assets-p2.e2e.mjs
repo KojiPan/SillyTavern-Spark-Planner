@@ -16,7 +16,7 @@ const browser=await chromium.launch({headless:true}),page=await browser.newPage(
 page.on('pageerror',e=>errors.push(e.stack));const panel=page.locator('#spark-planner');
 const editor=()=>page.locator('.spark-editor-dialog').last();
 async function save(){const id=await editor().getAttribute('data-id');await editor().locator('.popup-button-ok').click();await page.locator(`.spark-editor-dialog[data-id="${id}"]`).waitFor({state:'detached'});}
-async function closeEditor(){const close=editor().locator('.spark-editor-head button');if(await close.count())await close.click();else await editor().locator('.popup-button-cancel').click();}
+async function closeEditor(){const close=editor().locator('.spark-editor-head button').last();if(await close.count())await close.click();else await editor().locator('.popup-button-cancel').click();}
 async function open(){if(!await panel.isVisible()){await page.locator('#extensionsMenuButton').click();await page.locator('#spark-planner-wand').click();}}
 async function libMore(text){const menu=panel.locator('.spark-library-searchbar [data-more-menu]').last();if(!await menu.evaluate(n=>n.open))await menu.locator('summary').click();await menu.getByRole('button',{name:text,exact:true}).click();}
 async function newPack(){const menu=panel.locator('.spark-library-searchbar [data-more-menu]').first();await menu.locator('summary').click();await menu.getByRole('button',{name:'新建创作包',exact:true}).click();}
@@ -52,7 +52,7 @@ try {
     await packOp('重命名 / 描述');await editor().locator('[data-field=name]').fill('重命名创作包');await editor().locator('[data-field=description]').fill('P2_DESCRIPTION');await save();
     await packOp('复制创作包');await page.waitForFunction(()=>document.querySelector('[data-pack-browse] option:checked')?.textContent.includes('副本'));
     const copyId=await page.locator('[data-pack-browse]').inputValue();
-    await closeEditor();await libMore('分类管理');await editor().locator('[data-field=name]').fill('P2_EMPTY_CATEGORY');await save();
+    await closeEditor();await panel.getByRole('button',{name:'分类管理',exact:true}).click();await editor().locator('[data-field=name]').fill('P2_EMPTY_CATEGORY');await editor().locator('.popup-button-ok').click();await page.waitForFunction(()=>[...document.querySelectorAll('[aria-label="按分类筛选"] option')].some(n=>n.textContent==='P2_EMPTY_CATEGORY'));await closeEditor();
     await management();const downloadPromise=page.waitForEvent('download');await packOp('导出所选包 ZIP');const download=await downloadPromise,stream=await download.createReadStream(),parts=[];for await(const part of stream)parts.push(part);
     await editor().getByLabel('导入创作包 ZIP 或 Markdown').setInputFiles({name:'p2-copy.zip',mimeType:'application/zip',buffer:Buffer.concat(parts)});
     const confirmation=page.locator('dialog[open]:not(.spark-dialog):not(.spark-editor-dialog)').last();await confirmation.waitFor();assert.match(await confirmation.textContent(),/包 ID 冲突/);await confirmation.locator('.popup-button-ok').click();await confirmation.waitFor({state:'detached'});
@@ -73,7 +73,7 @@ try {
     });
     await refresh();await page.locator('[data-tab=library]').click();
     assert.equal(await page.locator('[data-page=settings] [data-analysis-manager]').count(),0);
-    await page.locator('[data-library-tab=modules]').click();assert.ok((await page.locator('[data-analysis-manager]').textContent()).includes('已生效'));
+    await page.locator('[data-library-tab=modules]').click();await page.waitForFunction(()=>document.querySelector('[data-analysis-manager]').textContent.includes('已生效'));
     await page.locator('[data-library-tab=assets]').click();await page.locator('.spark-library-filters').locator('..').locator(':scope > summary').click();await page.locator('[data-library-scope]').selectOption('all');await page.getByRole('searchbox',{name:'搜索条目',exact:true}).fill('BODY_SEARCH_299');
     await page.locator('[data-skill-card=bulk299] [data-skill-title]').click();assert.equal(await editor().locator('[data-field=title]').inputValue(),'检索素材299');await closeEditor();
     assert.equal(await page.getByRole('searchbox',{name:'搜索条目',exact:true}).inputValue(),'BODY_SEARCH_299');

@@ -47,6 +47,6 @@ export function installMaterialSettings(root,context,settings,flow,notify) {
         await copyTextWithFeedback(context,categorizedCatalogText(skills,flow.packState?.packs || []),notify,`已复制 ${skills.length} 项素材的标题与启用条件`);
     });grouped.dataset.catalogExport='categorized';grouped.title='按创作包、类型、分类整理';body.append(grouped);
     root.querySelector('[data-page=settings]').append(panel);
-    function render(){for(const [type,summary] of defaults)summary.textContent=insertionSummary(settings().insertionDefaults?.[type]);}
+    function render(){for(const [type,summary] of defaults){const text=insertionSummary(settings().insertionDefaults?.[type]);if(summary.textContent!==text)summary.textContent=text;}}
     render();return {render};
 }

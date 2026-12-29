@@ -11,7 +11,7 @@ export function assembleInjection(plan, packs) {
     overlayLore(lore,plan.entries || [],plan,true);
     const items=lore.chatLore.map(entry=>{
         const meta=entry[KEY], resolution=plan.generationResolution?.skills?.find(s=>s.id===(meta.skillId || meta.id));
-        const type=meta.type || (meta.kind==='skill'?(plan.selected.reasoning.includes(meta.id)?'reasoning':'spark'):undefined);
+        const type=meta.type || (['skill','ecot'].includes(meta.kind)?(plan.selected.reasoning.includes(meta.skillId || meta.id)?'reasoning':'spark'):undefined);
         return {id:meta.id,skillId:meta.skillId,kind:meta.kind,type,
             title:entry.comment || (meta.kind==='discovery'?'创作指导':meta.id),packId:meta.packId,
             packName:packs?.packs.find(p=>p.id===meta.packId)?.name || '',
@@ -26,7 +26,7 @@ export function assembleInjection(plan, packs) {
         model:structuredClone(plan.generationResolution || {}),items,tokens:tokenTotals(items)};
 }
 export function tokenTotals(items) {
-    const sum=type=>items.filter(i=>type==='guidance'?i.kind==='discovery':i.type===type || (type==='reasoning' && i.kind==='ecot')).reduce((n,i)=>n+i.tokens,0);
+    const sum=type=>items.filter(i=>type==='guidance'?i.kind==='discovery':i.type===type || (type==='reasoning' && i.kind==='ecot' && !i.type)).reduce((n,i)=>n+i.tokens,0);
     return {reasoning:sum('reasoning'),spark:sum('spark'),guidance:sum('guidance'),total:items.reduce((n,i)=>n+i.tokens,0),estimated:items.some(i=>i.estimated)};
 }
 export async function measureInjection(snapshot,context) {

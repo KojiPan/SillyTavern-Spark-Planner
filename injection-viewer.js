@@ -10,7 +10,7 @@ export function renderInjection(body,snapshot,{kind='expected',notify=()=>{},con
     const expand=action('全部展开',()=>{const next=expand.textContent==='全部展开';for(const detail of body.querySelectorAll('[data-material]'))detail.open=next;expand.textContent=next?'全部折叠':'全部展开';});toolbar.append(expand);body.append(toolbar);
     for(const [group,label] of [['guidance','本轮创作指导'],['reasoning','Reasoning Skill'],['spark','火花']]){
         const section=el('section',undefined,'spark-injection-group');section.dataset.injectionGroup=group;if(group!=='guidance')section.append(el('h4',label));
-        const items=(snapshot.items || []).filter(i=>group==='guidance'?i.kind==='discovery':group==='reasoning'?i.type==='reasoning' || i.kind==='ecot':i.type==='spark');
+        const items=(snapshot.items || []).filter(i=>group==='guidance'?i.kind==='discovery':i.type===group || (group==='reasoning' && i.kind==='ecot' && !i.type));
         if(!items.length)section.append(el('p',group==='guidance'?'本轮无有效创作指导。':'本轮未选择'+label,'spark-hint'));
         for(const item of items){
             const detail=el('details',undefined,'spark-injection-item');detail.dataset.material='';detail.dataset.injectionIndex=String(snapshot.items.indexOf(item));
