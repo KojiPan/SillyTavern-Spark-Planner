@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { unzipSync,strFromU8 } from '../vendor/fflate.js';
 const manifest=JSON.parse(await readFile('manifest.json','utf8'));
 const files=unzipSync(new Uint8Array(await readFile(`dist/spark-planner-${manifest.version}.zip`)));
-for(const file of Object.keys(files))assert.ok(!/(?:^|\/)(?:node_modules|test-results|data|chats|worlds|characters|secrets\.json|settings\.json)(?:\/|$)/.test(file),file);
+for(const file of Object.keys(files))assert.ok(!/(?:^|\/)(?:\.git|node_modules|test-results|tests|scripts|dist|data|chats|worlds|characters|secrets\.json|settings\.json|TESTING\.md|RELEASE-CHECKLIST\.md|ui-batch1-validation\.md)(?:\/|$)/.test(file),file);
 for(const entry of await readdir('.',{withFileTypes:true}))if(entry.isFile() && /\.(?:js|css)$/.test(entry.name))assert.ok(files['spark-planner/'+entry.name],`Missing runtime: ${entry.name}`);
 for(const [file,bytes] of Object.entries(files)){
     if(!/\.(?:js|css)$/.test(file))continue;

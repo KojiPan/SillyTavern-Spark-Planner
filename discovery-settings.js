@@ -15,7 +15,7 @@ export function installDiscoverySettings(panel, context, settings, world, flow, 
         await world.reload();
         const entry=(await world.entries()).find(e=>e[KEY]?.kind==='discovery');
         if(!entry)throw new Error('本轮分析条目不存在，请重新绑定世界书');
-        await editDialog(context,{title:'创作指导插入位置',size:'small',fields:insertionFields(entry),notify,setup:({body,rows})=>{const grid=document.createElement('div');grid.className='spark-field-grid';body.prepend(grid);for(const row of Object.values(rows))grid.append(row);},submit:async v=>{
+        await editDialog(context,{title:'创作指导插入位置',size:'small',fields:insertionFields(entry),notify,submit:async v=>{
             await world.discoveryInsertion(insertionValues(v));await render();notify('本轮分析插入设置已保存到原生世界书条目');
         }});
     })().catch(e=>notify(e.message,true)));

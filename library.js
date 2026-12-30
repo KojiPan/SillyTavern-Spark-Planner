@@ -18,10 +18,10 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
     const filteredCollapsed=new Set();let filterKey='',lastRenderSignature;
     const button=(label,fn)=>action(label,async()=>{try{await fn();}catch(e){notify(e.message,true);}});
     const categories=(id=selectedPack)=>[...new Set(['未分类',...(state()?.packs.find(p=>p.id===id)?.categories || []),...allSkills.filter(s=>s.packId===id).map(s=>s.category)])];
-    const tools=el('div',undefined,'spark-card');
+    const tools=el('div',undefined,'spark-library-controls');
     const selector=el('select');selector.setAttribute('aria-label','浏览创作包');selector.dataset.packBrowse='';
     const info=el('p',undefined,'spark-hint'), toggle=el('input');toggle.type='checkbox';toggle.setAttribute('aria-label','当前聊天启用此创作包');
-    const toggleLabel=el('label','当前聊天启用此创作包','spark-inline-toggle');toggleLabel.append(toggle);
+    const toggleLabel=el('label','当前聊天启用','spark-inline-toggle');toggleLabel.prepend(toggle);
     const packViews=new Map();
     function browse(id){packViews.set(selectedPack,{expanded:[...expanded],category:category.value,scroll:page.scrollTop});selectedPack=id;expanded.clear();for(const name of packViews.get(id)?.expanded || [])expanded.add(name);const targetCategory=packViews.get(id)?.category || '';render(allSkills);category.value=targetCategory;applyFilter();page.scrollTop=packViews.get(id)?.scroll || 0;root.dispatchEvent(new Event('spark-pack-browse'));}
     selector.addEventListener('change',()=>browse(selector.value));
@@ -56,12 +56,13 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
     const collapseAll=button('全部折叠',()=>{
         const anchor=page.scrollTop+list.getBoundingClientRect().top-page.getBoundingClientRect().top-page.clientTop;
         expanded.clear();
-        for(const [name,group] of groups){if(filtering)filteredCollapsed.add(name);group.open=false;}
+        for(const [name,group] of groups){if(filtering)filteredCollapsed.add(name);group.open=false;group.firstChild.setAttribute('aria-expanded','false');}
         // Keep filters/pack selection intact and return to their category overview.
         page.scrollTop=Math.max(0,anchor);
     });collapseAll.dataset.collapseAll='';
     actions.append(button('新增条目',()=>editSkill()),button('多选管理',()=>{managing=!managing;batchBar.hidden=!managing;updateBatch();}),button('分类管理',manageCategories),collapseAll,button('刷新素材',async()=>{await world.reload();await reload();notify('素材已刷新');}));
     const filters=el('details',undefined,'spark-fold'), filterFields=el('div',undefined,'spark-library-filters');filters.append(el('summary','类型、分类与选择状态筛选'),filterFields);filterFields.append(type,category,position,selectable,selected);
+    const clearFilters=button('清除筛选',()=>{for(const input of [type,category,position,selectable,selected])input.value='';scope.value='pack';render(allSkills);});clearFilters.hidden=true;
     tools.append(selector,info,toggleLabel,actions,search,scope,filters);list.before(tools);
     async function reload(){await flow.loadPackState();await refresh();categoryManagerUpdate?.();}
     async function manageCategories() {
@@ -119,12 +120,13 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
         },setup:({controls,rows,body,popup,visibility})=>{
             getVersions=versionEditor({controls,rows,body,visibility},skill,settings().modelTags || [],undefined,readOnly,versionId);
             ecotEditor({controls,rows,visibility});
-            rows.body.after(body.querySelector('.spark-version-editor'));
+            body.querySelector('.spark-ecot-fold').after(body.querySelector('.spark-version-footer'));
             controls.packId.addEventListener('change',()=>{
                 controls.category.replaceChildren();for(const name of categories(controls.packId.value)){const option=el('option',name);option.value=name;controls.category.append(option);}controls.category.value='未分类';
             });
             if(!existing)controls.type.addEventListener('change',()=>{for(const [key,spec] of Object.entries(insertionFields(settings().insertionDefaults?.[controls.type.value]))){controls[key].value=spec.value ?? ''; }visibility();});
-            if(existing && !readOnly)body.append(button('复制为新素材',async()=>{
+            const entryActions=el('div',undefined,'spark-entry-actions');body.append(entryActions);
+            if(existing && !readOnly)entryActions.append(button('复制条目',async()=>{
                 const values=Object.fromEntries(Object.entries(controls).map(([key,input])=>[key,input.type==='checkbox'?input.checked:input.value]));
                 await world.upsert({...skill,...values,id:newUuid(),title:values.title+'（副本）',versions:getVersions().map(v=>({...v,id:newUuid()})),native:{...skill.native,...insertionValues(values)}});
                 await reload();notify('已复制为独立素材');
@@ -143,14 +145,15 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
             }})));
             const common=el('div',undefined,'spark-field-grid');rows.type.before(common);common.append(rows.type,rows.category);rows.enabled.classList.add('spark-inline-toggle');
             const insert=el('details',undefined,'spark-insertion-fold');insert.append(el('summary','插入设置'));
-            rows.enabled.after(insert);for(const key of Object.keys(insertionFields()))insert.append(rows[key]);
-            if(existing)body.append(button('在世界书中编辑',async()=>{await popup.completeCancelled();if(!popup.dlg.isConnected)await openNative(skill.id);}));
-            if(existing && !readOnly)body.append(button('删除条目',async()=>{
+            rows.enabled.after(insert);insert.append(body.querySelector('.spark-insertion-grid'),rows.position,rows.role);
+            if(existing)entryActions.append(button('在世界书中编辑',async()=>{await popup.completeCancelled();if(!popup.dlg.isConnected)await openNative(skill.id);}));
+            if(existing && !readOnly)entryActions.append(button('删除条目',async()=>{
                 if(!await context().Popup.show.confirm('删除条目',el('p',`确认删除「${skill.title}」？可从插件备份恢复。`).outerHTML))return;
                 await world.remove(skill.id);await reload();notify('条目已删除');
                 // Successful deletion has no draft to save.
                 popup.onClosing=()=>true;await popup.completeCancelled();
             }));
+            entryActions.lastElementChild?.classList.toggle('spark-danger',existing && !readOnly);
         },submit:async v=>{
             if(readOnly){editNext=true;return;}
             if(bound!==settings().world)throw new Error('绑定世界书已变化，请重新打开编辑器');
@@ -176,13 +179,14 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
     function applyFilter() {
         const query=search.value.trim().toLocaleLowerCase(), active=!!(query || category.value || type.value || position.value || selectable.value || selected.value);filtering=active;
         const count=[type,category,position,selectable,selected].filter(s=>s.value).length+Number(scope.value!=='pack');
-        filters.firstChild.textContent=`筛选 · ${count} 项生效`;
+        filters.firstChild.textContent=count?`筛选 · ${count}`:'筛选';clearFilters.hidden=!count;
         const nextFilter=JSON.stringify([selectedPack,scope.value,query,category.value,type.value,position.value,selectable.value,selected.value]);
         if(nextFilter!==filterKey){filteredCollapsed.clear();filterKey=nextFilter;}
         for(const [name,group] of groups) {
             const items=skills.filter(s=>s.category===name),visible=items.filter(matchesLibrary).length;
             for(const skill of items){const card=cards.get(skill.id);if(card)card.hidden=!matchesLibrary(skill);}
             group.hidden=active ? !visible : false;group.open=active?!!visible && !filteredCollapsed.has(name):expanded.has(name);
+            group.firstChild.setAttribute('aria-expanded',String(group.open));
             if(group.open)drawCategory(name);
         }
         updateBatch();
@@ -217,26 +221,30 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
         for(const name of names) {
             let group=groups.get(name);
             if(!group){group=el('details',undefined,'spark-fold spark-category');group.dataset.categoryGroup=name;group.append(el('summary'),el('div',undefined,'spark-category-items'));groups.set(name,group);list.append(group);
+                group.firstChild.setAttribute('role','button');group.firstChild.setAttribute('aria-expanded','false');
+                const tail=button('⌃ 收起本分类',()=>toggleCategory(name,false));tail.classList.add('spark-collapse-tail');group.lastChild.append(tail);
                 // Handle only activation (mouse/touch click or keyboard), never touchmove.
                 // The natural group top, unlike its sticky summary, is a stable anchor.
                 group.firstChild.addEventListener('click',event=>{
                     if(rendering)return;
                     event.preventDefault();
-                    const closing=group.open;
-                    const anchor=page.scrollTop+group.getBoundingClientRect().top-page.getBoundingClientRect().top-page.clientTop;
-                    const scroll=page.scrollTop;
-                    group.open=!closing;
-                    if(filtering){if(closing)filteredCollapsed.add(name);else filteredCollapsed.delete(name);}
-                    else {if(closing)expanded.delete(name);else expanded.add(name);}
-                    if(!closing){drawCategory(name);updateBatch();}else page.scrollTop=Math.max(0,Math.min(scroll,anchor));
+                    toggleCategory(name,!group.open);
                 });
             }
             const items=skills.filter(s=>s.category===name).sort((a,b)=>(a.type==='reasoning'?0:1)-(b.type==='reasoning'?0:1));
-            const heading=`${name} · ${items.length} 项 · 可选 ${items.filter(s=>s.enabled!==false).length}`;
-            if(group.firstChild.textContent!==heading)group.firstChild.textContent=heading;
+            const count=`${items.length} 项 · 可选 ${items.filter(s=>s.enabled!==false).length}`;
+            if(group.firstChild.dataset.count!==count){group.firstChild.dataset.count=count;group.firstChild.replaceChildren(el('span',name,'spark-category-name'),el('small',count));}
         }
-        root.querySelector('[data-library-summary]').textContent=settings().world?`${currentPack()?.name || ''} · ${skills.length} 项条目`:'请先在设置中绑定世界书。';
         applyFilter();updateBatch();rendering=false;page.scrollTop=scroll;
+    }
+    function toggleCategory(name,open){
+        const group=groups.get(name),header=group.firstChild;
+        const y=header.getBoundingClientRect().top-page.getBoundingClientRect().top-page.clientTop;
+        group.open=open;header.setAttribute('aria-expanded',String(open));
+        if(filtering){if(open)filteredCollapsed.delete(name);else filteredCollapsed.add(name);}
+        else{if(open)expanded.add(name);else expanded.delete(name);}
+        if(open){drawCategory(name);updateBatch();}
+        else{const now=header.getBoundingClientRect().top-page.getBoundingClientRect().top-page.clientTop;page.scrollTop+=now-Math.max(0,y);}
     }
     function drawCategory(name){
         const group=groups.get(name);if(!group?.open)return;
@@ -271,13 +279,15 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
     }
     function finalizeToolbar(){
         const more=moreMenu('更多'),frequent=el('div',undefined,'spark-compact-actions'),categoryTools=el('div',undefined,'spark-compact-actions');
+        let add;
         for(const button of [...actions.children]){
-            if(/新增条目|多选管理|分类管理/.test(button.textContent))frequent.append(button);
+            if(button.textContent==='新增条目'){add=button;add.textContent='＋ 新增条目';add.setAttribute('aria-label','新增条目');add.classList.add('spark-primary');}
+            else if(/多选管理|分类管理/.test(button.textContent))frequent.append(button);
             else if(button===collapseAll)categoryTools.append(button);
             else more.content.append(button);
         }
-        categoryTools.prepend(button('全部展开',()=>{for(const [name,group] of groups){expanded.add(name);filteredCollapsed.delete(name);group.open=true;drawCategory(name);}updateBatch();}));
-        const top=el('div',undefined,'spark-content-heading'),bar=el('div',undefined,'spark-library-searchbar');top.append(selector,toggleLabel);bar.append(search,more.menu);filterFields.prepend(scope);tools.replaceChildren(top,info,frequent,bar,filters,categoryTools);
+        categoryTools.prepend(button('全部展开',()=>{for(const [name,group] of groups){expanded.add(name);filteredCollapsed.delete(name);group.open=true;group.firstChild.setAttribute('aria-expanded','true');drawCategory(name);}updateBatch();}));
+        const top=el('div',undefined,'spark-content-heading'),bar=el('div',undefined,'spark-library-searchbar'),secondary=el('div',undefined,'spark-library-secondary');top.append(selector,toggleLabel);bar.append(search,add);filterFields.prepend(scope);secondary.append(frequent,filters,clearFilters,categoryTools,more.menu);tools.replaceChildren(top,info,bar,secondary);
     }
     return {render,setData,editSkill,actions,tools,batchBar,currentPack,browse,finalizeToolbar};
 }

@@ -1,5 +1,5 @@
 import { newUuid } from './browser-compat.js';
-import { element as el, action, editDialog } from './editor.js';
+import { element as el, action, editDialog, readDialog } from './editor.js';
 import { generationModel, matchTags, validateTag } from './model-versions.js';
 
 export function installModelSettings(root, context, settings, flow, refresh, notify) {
@@ -7,7 +7,7 @@ export function installModelSettings(root, context, settings, flow, refresh, not
     const save=()=>context().saveSettingsDebounced();
     const button=(title,fn)=>action(title,async()=>{try{await fn();}catch(e){notify(e.message,true);}});
     const tags=()=>settings().modelTags ||= [];
-    const panel=el('details',undefined,'spark-card spark-fold');panel.append(el('summary','模型匹配'));
+    const panel=el('details',undefined,'spark-card spark-fold');panel.dataset.modelSettings='';panel.append(el('summary','模型匹配'));
     const body=el('div',undefined,'spark-fold-body'), list=el('div'), status=el('p','','spark-hint');
     const tester=el('input');tester.placeholder='输入任意模型 ID 测试';tester.setAttribute('aria-label','测试模型匹配');
     const hits=el('p','','spark-hint');
@@ -22,11 +22,11 @@ export function installModelSettings(root, context, settings, flow, refresh, not
         },setup:existing?({popup,markClean})=>{
             const remove=button('删除模型标签',async()=>{
                 if(!await context().Popup.show.confirm('删除模型标签',el('p',`删除「${tag.name}」后，其专用版本将不再匹配；版本内容和历史保留。`).outerHTML))return;
-                settings().modelTags=tags().filter(t=>t.id!==tag.id);save();await refresh();markClean();await popup.completeCancelled();
+                settings().modelTags=tags().filter(t=>t.id!==tag.id);save();await refresh();await render();markClean();await popup.completeCancelled();
             });remove.classList.add('spark-danger');popup.buttonControls.prepend(remove);
         }:undefined,submit:async v=>{
             const next=validateTag({...tag,...v,groups:v.groups.split(/\r?\n/).filter(x=>x.trim()).map(line=>line.split('+').map(k=>k.trim()))});
-            settings().modelTags=tags().filter(t=>t.id!==tag.id).concat(next);save();await refresh();notify('模型标签已保存');
+            settings().modelTags=tags().filter(t=>t.id!==tag.id).concat(next);save();await refresh();await render();notify('模型标签已保存');
         }});
     }
     body.append(status,button('新增模型标签',()=>editTag()),list,el('p','多个 OR 组任意满足即可；每组所有关键词必须同时包含。匹配 Generation 主模型，不改变酒馆模型设置。','spark-hint'),tester,hits);panel.append(body);page.append(panel);
@@ -34,12 +34,13 @@ export function installModelSettings(root, context, settings, flow, refresh, not
     let tagsSignature;
     async function render() {
         const model=await generationModel(context);
-        if(panel.closest('[hidden]'))return;
+        if(body.closest('[hidden]'))return;
         status.textContent=model.diagnostic || `Generation：${model.modelId} · 命中：${matchTags(model.modelId,tags()).map(t=>t.name).join('、') || '无'}`;
         test();const signature=JSON.stringify(tags());if(tagsSignature===signature)return;tagsSignature=signature;list.replaceChildren();
         for(const tag of tags()) {
             const row=button(tag.name+'　›',()=>editTag(tag));row.classList.add('spark-settings-entry');list.append(row);
         }
     }
+    panel.sparkOpen=async()=>{try{await readDialog(context,{title:'全局模型标签',size:'auto',notify,render:async area=>{area.append(body);await render();}});}finally{panel.append(body);}};
     return {render};
 }

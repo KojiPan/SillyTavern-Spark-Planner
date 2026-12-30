@@ -38,6 +38,7 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
     const analysisPanel=find('[data-analysis-manager]');analysisPanel.open=true;modules.append(analysisPanel);
     for(const [text,value] of [['Skill 与火花','assets'],['分析模块','modules']]){const b=button(text,()=>{assets.hidden=value!=='assets';modules.hidden=value!=='modules';for(const tab of tabs.children)tab.setAttribute('aria-selected',String(tab===b));root.dispatchEvent(new Event('spark-library-page'));});b.dataset.libraryTab=value;b.setAttribute('aria-selected',String(value==='assets'));tabs.append(b);}
     libraryPage.append(tabs,assets,modules);
+    libraryPage.prepend(library.tools.querySelector('.spark-content-heading'),library.tools.querySelector(':scope > .spark-hint'));
     const overview=el('div',undefined,'spark-card'), overviewText=el('p',undefined,'spark-hint');overview.dataset.packOverview='';
     const configure=()=>packManager.openCombination();
     overview.classList.add('spark-content-heading');overview.append(overviewText,button('配置组合',configure));find('[data-page=current]').prepend(overview);

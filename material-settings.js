@@ -30,7 +30,6 @@ export function installMaterialSettings(root,context,settings,flow,notify) {
         const summary=el('small'),copy=el('span');copy.append(el('span',`新建 ${name} 默认插入位置`),summary);
         row.append(copy,button('编辑',()=>editDialog(context,{
             title:`新建 ${name} 默认插入位置`,size:'small',notify,fields:insertionFields(settings().insertionDefaults?.[type]),
-            setup:({body,rows})=>{const grid=el('div',undefined,'spark-field-grid');body.prepend(grid);for(const row of Object.values(rows))grid.append(row);},
             submit:v=>{settings().insertionDefaults={...settings().insertionDefaults,[type]:insertionValues(v)};context().saveSettingsDebounced();render();notify('默认值已保存，仅用于新素材');},
         })));body.append(row);defaults.push([type,summary]);
     }

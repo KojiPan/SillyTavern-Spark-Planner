@@ -8,7 +8,7 @@ import { getViewState } from './view-state.js';
 import { installFeatures } from './features.js';
 import { DEFAULT_PLANNER_PRESET } from './planner-context.js';
 import { installDiscoverySettings } from './discovery-settings.js';
-import { action, editDialog, insertionTag, INSERT_POSITIONS, copyTextWithFeedback } from './editor.js';
+import { action, editDialog, fullTextEditor, insertionTag, INSERT_POSITIONS, copyTextWithFeedback } from './editor.js';
 import { hasEcot } from './ecot.js';
 import { choiceControl, selectRoundMaterial } from './selection-state.js';
 import { installTextTools } from './text-tools.js';
@@ -54,7 +54,7 @@ panel.innerHTML = `<div class="spark-shell"><header class="spark-head"><div><div
 <details class="spark-fold spark-debug" data-current-debug hidden><summary>Planner 原始输出</summary><div class="spark-fold-body"><pre data-raw></pre><button type="button" class="spark-button spark-text-button" data-action="copy-raw">复制原始输出</button></div></details></div></section>
 <section id="spark-page-history" class="spark-page" role="tabpanel" aria-labelledby="spark-tab-history" data-page="history" hidden><div class="spark-card"><div class="spark-section-title">历史</div><p class="spark-hint">正在读取当前聊天最近 50 次规划。</p></div></section>
 <section id="spark-page-library" class="spark-page" role="tabpanel" aria-labelledby="spark-tab-library" data-page="library" hidden>
-<div class="spark-card"><div class="spark-section-title">创作库</div><p class="spark-hint" data-library-summary>请先在设置中绑定世界书。</p></div><div data-library-list></div></section>
+<div data-library-list></div></section>
 <section id="spark-page-settings" class="spark-page" role="tabpanel" aria-labelledby="spark-tab-settings" data-page="settings" hidden>
 <details class="spark-card spark-fold"><summary>世界书绑定</summary><div class="spark-fold-body"><label>绑定世界书<select data-world></select></label><div class="spark-actions"><button type="button" class="spark-button" data-action="refresh">刷新列表</button><button type="button" class="spark-button" data-action="open">打开世界书编辑器</button></div><label>新建专用世界书名称<input data-book-name value="火花规划器素材"></label><button type="button" class="spark-button spark-primary" data-action="create">创建并绑定</button><p class="spark-hint">仅管理本插件条目。镜像保持原生禁用，仅在本次生成扫描中启用。</p></div></details>
 <details class="spark-card spark-fold"><summary>Planner 参数</summary><div class="spark-fold-body"><label>Planner 上下文模式<select data-setting="contextMode"><option value="native">模式一：沿用酒馆预设（默认）</option><option value="standalone">模式二：独立默认预设</option></select></label><div data-planner-preset-row hidden class="spark-setting-row"><div><strong>独立 Planner 基础预设</strong><p class="spark-text-preview" data-preset-preview></p></div><button type="button" class="spark-button spark-small" data-edit-preset>编辑</button></div><label>Reasoning Skill 上限<input type="number" min="0" max="50" data-setting="reasoningLimit"></label><label>最大输出 Token<input type="number" min="64" max="52000" data-setting="maxTokens"></label><label>超时（秒）<input type="number" min="5" max="600" data-setting="timeout"></label></div></details>
@@ -198,7 +198,7 @@ function renderPrompts() {
                 let input;row.addEventListener('toggle',()=>{if(!row.open || input)return;
                     input=document.createElement('textarea');input.rows=6;input.value=settings().prompts[key];input.setAttribute('aria-label',labels[key]);
                     input.addEventListener('input',()=>{settings().prompts[key]=input.value;context().saveSettingsDebounced();});row.append(input);
-                    promptDisposables.push(installTextTools(input,context,{target:'planner',key:`prompt:${key}`,expand:()=>void editDialog(context,{title:labels[key],large:true,tokenTarget:'planner',fields:{text:{label:labels[key],type:'textarea',value:input.value}},notify,submit:v=>{input.value=v.text;input.dispatchEvent(new Event('input',{bubbles:true}));}})}));
+                    promptDisposables.push(installTextTools(input,context,{target:'planner',key:`prompt:${key}`,expand:()=>void fullTextEditor(context,{title:labels[key],input})}));
                 });
             }
         });

@@ -333,3 +333,58 @@ dialog.popup.spark-feature-dialog.spark-work-dialog .popup-body { height: 100%; 
 .spark-selection-tray .spark-selected-item > button:last-child { flex: 0 0 36px; }
 .spark-selection-dialog .spark-selection-footer { padding-block: 4px; }
 .spark-prompt-group { margin-block: 10px; }
+/* Creation library: a light toolbar and a single page scroller. */
+#spark-planner [data-page=library] > .spark-content-heading { display:flex; align-items:center; gap:10px; margin:0; }
+#spark-planner [data-page=library] > .spark-content-heading select { flex:1; width:0; margin:0; }
+#spark-planner [data-page=library] > .spark-content-heading label { display:flex; flex-shrink:0; gap:5px; font-size:12px; white-space:nowrap; }
+#spark-planner [data-page=library] > .spark-hint { font-size:11px; margin:5px 0 8px; }
+#spark-planner .spark-library-controls { margin:0 0 8px; }
+#spark-planner .spark-library-searchbar { margin:0 0 4px; }
+#spark-planner .spark-library-searchbar input { width:0; }
+#spark-planner .spark-library-searchbar button { flex-shrink:0; white-space:nowrap; }
+#spark-planner .spark-library-secondary { display:flex; flex-wrap:wrap; align-items:flex-start; gap:2px 6px; }
+#spark-planner .spark-library-secondary .spark-compact-actions { gap:2px; margin:0; }
+#spark-planner .spark-library-secondary button, #spark-planner .spark-library-secondary summary { font-size:12px; padding:6px 4px; min-height:36px; white-space:nowrap; }
+#spark-planner .spark-library-secondary > .spark-fold { margin:0; border:0; }
+#spark-planner .spark-library-secondary > .spark-fold[open] { flex-basis:100%; order:2; }
+#spark-planner .spark-library-secondary .spark-library-filters { padding-bottom:8px; }
+#spark-planner details.spark-category { border:0; border-bottom:1px solid var(--spark-border); border-radius:0; margin:0; overflow:visible; padding:0; }
+#spark-planner .spark-category > summary { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:8px; min-height:42px; padding:8px 2px; border-radius:0; background:var(--spark-bg); background:rgb(from var(--spark-bg) r g b / 1); }
+#spark-planner .spark-category > summary::before { content:'›'; width:12px; flex-shrink:0; }
+#spark-planner .spark-category[open] > summary::before { content:'⌄'; }
+#spark-planner .spark-category > summary::marker { content:''; }
+#spark-planner .spark-category > summary::-webkit-details-marker { display:none; }
+#spark-planner .spark-category > summary .spark-category-name { flex:1; min-width:0; overflow-wrap:anywhere; font-weight:500; }
+#spark-planner .spark-category > summary small { font-size:11px; color:var(--spark-muted); white-space:nowrap; font-weight:400; }
+#spark-planner .spark-collapse-tail { display:block; margin:4px auto; color:var(--spark-muted); font-size:12px; }
+#spark-planner [data-page=library] { overflow-anchor:none; }
+.spark-entry-actions { display:flex; flex-wrap:wrap; gap:4px 8px; margin-top:12px; }
+.spark-entry-actions .spark-danger { margin-left:auto; border:1px solid var(--spark-border); }
+.spark-entry-actions .spark-danger, .spark-version-footer .spark-danger { color:var(--warning,var(--spark-accent)); }
+/* Real position and role remain available to serialization, but have one combined UI. */
+.spark-feature-dialog .spark-insertion-raw { display:none !important; }
+.spark-insertion-grid { display:grid; gap:8px; max-width:420px; }
+.spark-insertion-top { display:grid; grid-template-columns:minmax(0,1fr) 68px; gap:12px; align-items:end; }
+.spark-insertion-bottom { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.spark-insertion-bottom:empty { display:none; }
+.spark-feature-dialog .spark-insertion-grid .spark-field { margin:0; }
+.spark-insertion-grid label { font-size:12px; }
+.spark-insertion-grid .spark-insertion-depth[hidden] { display:block !important; visibility:hidden; }
+.spark-insertion-outlet { grid-column:1 / -1; }
+.spark-version-editor { margin:12px 0 4px; }
+.spark-version-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.spark-version-tabs { display:flex; flex-wrap:wrap; gap:5px; margin:6px 0; }
+.spark-feature-dialog .spark-version-tabs .spark-button { border:1px solid var(--spark-border); }
+.spark-feature-dialog .spark-version-tabs [aria-selected=true] { border-color:var(--spark-accent); color:var(--spark-accent); background:var(--spark-surface); }
+.spark-version-editor .spark-hint { font-size:12px; margin:4px 0; }
+.spark-version-create { display:grid; gap:8px; padding:10px 0; border-block:1px solid var(--spark-border); }
+.spark-version-advanced { margin:6px 0; }
+.spark-version-advanced label { max-width:150px; }
+.spark-version-footer { margin:6px 0 10px; }
+/* Native top-layer shell, no nested content box or native footer. */
+dialog.popup.spark-full-text-dialog { position:fixed; inset:var(--spark-full-top,0px) auto auto var(--spark-full-left,0px); transform:none; margin:0; padding:0; width:var(--spark-full-width,100vw); max-width:none; height:var(--spark-full-height,100dvh); max-height:none; border:0; border-radius:0; color:var(--spark-text); background:var(--spark-bg); }
+.spark-full-text-dialog .popup-body, .spark-full-text-dialog .popup-content, .spark-full-text-form { display:flex; flex-direction:column; flex:1; min-height:0; height:100%; width:100%; padding:0; margin:0; overflow:hidden; }
+.spark-full-text-dialog .popup-controls, .spark-full-text-dialog .popup-button-close, .spark-full-text-dialog .popup-inputs, .spark-full-text-dialog .popup-input { display:none !important; }
+.spark-full-text-form { padding-bottom:env(safe-area-inset-bottom); }
+.spark-full-text-form .spark-editor-head { padding-top:max(8px,env(safe-area-inset-top)); border-bottom:1px solid var(--spark-border); }
+.spark-feature-dialog.spark-full-text-dialog textarea { flex:1; min-height:0; width:100%; margin:0; padding:12px 16px; border:0; border-radius:0; background:transparent; resize:none; font-size:16px; line-height:1.65; outline:none; }
