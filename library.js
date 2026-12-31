@@ -3,10 +3,12 @@ import { measureRender } from './render-performance.js';
 import { moreMenu } from './ui.js';
 import { selectedEntryActions } from './selected-entry.js';
 import { versionEditor } from './version-editor.js';
-import { versionsOf } from './model-versions.js';
+import { entryMarkdown } from './creative-debug.js';
+import { showPlannerView } from './planner-view.js';
+import { versionsOf, resolveVersion } from './model-versions.js';
 import { enabledPackIds } from './packs.js';
-import { ecotFields, ecotEditor } from './ecot.js';
-import { element as el, action, editDialog, insertionFields, insertionValues, insertionTag, INSERT_POSITIONS } from './editor.js';
+import { ecotFields, ecotEditor, hasEcot } from './ecot.js';
+import { element as el, action, editDialog, insertionFields, insertionValues, insertionTag, INSERT_POSITIONS, copyTextWithFeedback, headerActions } from './editor.js';
 
 export function installLibrary(root,context,settings,world,flow,notify,openNative,refresh) {
     const list=root.querySelector('[data-library-list]'), page=list.closest('[data-page]');
@@ -25,7 +27,7 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
     const packViews=new Map();
     function browse(id){packViews.set(selectedPack,{expanded:[...expanded],category:category.value,scroll:page.scrollTop});selectedPack=id;expanded.clear();for(const name of packViews.get(id)?.expanded || [])expanded.add(name);const targetCategory=packViews.get(id)?.category || '';render(allSkills);category.value=targetCategory;applyFilter();page.scrollTop=packViews.get(id)?.scroll || 0;root.dispatchEvent(new Event('spark-pack-browse'));}
     selector.addEventListener('change',()=>browse(selector.value));
-    toggle.addEventListener('change',async()=>{try{const ids=enabledPackIds(state(),flow.store());if(toggle.checked)ids.add(selectedPack);else ids.delete(selectedPack);flow.setEnabledPacks([...ids]);await refresh();notify(toggle.checked?'创作包已在当前聊天启用':'创作包已在当前聊天停用，包内条目设置保留');}catch(e){notify(e.message,true);render(allSkills);}});
+    toggle.addEventListener('change',async()=>{try{await flow.setPackEnabled(selectedPack,toggle.checked,'创作库包开关');await refresh();notify(toggle.checked?'创作包已在当前聊天启用':'创作包已在当前聊天停用，包内条目设置保留');}catch(e){notify(e.message,true);render(allSkills);}});
     const search=el('input');search.placeholder='搜索标题、分类、启用条件或正文';search.setAttribute('aria-label','搜索条目');
     search.type='search';
     const selectFilter=(label,options)=>{const select=el('select');select.setAttribute('aria-label',label);for(const [value,text] of options){const o=el('option',text);o.value=value;select.append(o);}return select;};
@@ -33,6 +35,9 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
     const type=selectFilter('条目类型',[['','全部类型'],['reasoning','Reasoning Skill'],['spark','火花']]);
     const selectable=selectFilter('Planner 可选状态',[['','全部可选状态'],['yes','允许 Planner 选择'],['no','不允许 Planner 选择']]);
     const selected=selectFilter('本轮已选状态',[['','全部选择状态'],['yes','本轮已选'],['no','本轮未选']]);
+    const ecot=selectFilter('ECoT 状态',[['','全部 ECoT 状态'],['yes','含有效 ECoT']]);
+    let modelId=null;
+    const effectiveEcot=skill=>hasEcot(skill,resolveVersion(skill,modelId,settings().modelTags || []).version);
     const position=selectFilter('插入位置',[['','全部插入位置'],...INSERT_POSITIONS]);
     let managing=false;const managementIds=new Set();
     const batchBar=el('div',undefined,'spark-batch-bar'),batchCount=el('small');batchBar.hidden=true;
@@ -61,9 +66,12 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
         page.scrollTop=Math.max(0,anchor);
     });collapseAll.dataset.collapseAll='';
     actions.append(button('新增条目',()=>editSkill()),button('多选管理',()=>{managing=!managing;batchBar.hidden=!managing;updateBatch();}),button('分类管理',manageCategories),collapseAll,button('刷新素材',async()=>{await world.reload();await reload();notify('素材已刷新');}));
-    const filters=el('details',undefined,'spark-fold'), filterFields=el('div',undefined,'spark-library-filters');filters.append(el('summary','类型、分类与选择状态筛选'),filterFields);filterFields.append(type,category,position,selectable,selected);
-    const clearFilters=button('清除筛选',()=>{for(const input of [type,category,position,selectable,selected])input.value='';scope.value='pack';render(allSkills);});clearFilters.hidden=true;
+    const filters=el('details',undefined,'spark-fold'), filterFields=el('div',undefined,'spark-library-filters');filters.append(el('summary','类型、分类与选择状态筛选'),filterFields);filterFields.append(type,category,position,selectable,selected,ecot);
+    const filterCount=el('small');filterCount.hidden=true;
+    const filterButton=button('',()=>{filters.open=!filters.open;filterButton.setAttribute('aria-expanded',String(filters.open));});filterButton.append(el('i',undefined,'fa-solid fa-sliders'),filterCount);filterButton.setAttribute('aria-label','筛选');filterButton.title='筛选';filterButton.setAttribute('aria-expanded','false');filterButton.classList.add('spark-filter-button');
+    const clearFilters=button('清除筛选',()=>{for(const input of [type,category,position,selectable,selected,ecot])input.value='';scope.value='pack';render(allSkills);applyFilter();});clearFilters.hidden=true;
     tools.append(selector,info,toggleLabel,actions,search,scope,filters);list.before(tools);
+    async function trialSkill(id){await flow.startTrial(id);root.querySelector('[data-tab=current]').click();await refresh();notify('已准备单条目试用，请点击“仅生成”');}
     async function reload(){await flow.loadPackState();await refresh();categoryManagerUpdate?.();}
     async function manageCategories() {
         if(!currentPack())throw new Error('请先在设置中绑定世界书');
@@ -105,7 +113,7 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
         if(existing)await world.reload();
         const skill=existing?(await world.skills()).find(s=>s.id===existing.id):{id:newUuid(),packId:selectedPack,type:'spark',title:'',category:category.value || '未分类',body:'',recommendation:'',enabled:true,native:settings().insertionDefaults?.spark};
         if(!skill)throw new Error('条目已删除，请刷新素材');
-        let editNext=false, getVersions,navigateId;
+        let editNext=false, getVersions,navigateId,tryAfterSave=false,savedTrial=false;
         const initial=versionsOf(skill)[0];
         await editDialog(context,{title:readOnly?'条目详情（只读）':existing?'编辑条目':'新增条目',readOnly,size:'work',label:readOnly?'编辑':'保存',notify,fields:{
             title:{label:'标题',required:true,value:skill.title},
@@ -117,9 +125,17 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
             ...ecotFields(initial),
             enabled:{label:'允许 Planner 选择',type:'checkbox',value:skill.enabled},
             ...insertionFields(skill.native),
-        },setup:({controls,rows,body,popup,visibility})=>{
+        },setup:({controls,rows,body,popup,visibility,values})=>{
             getVersions=versionEditor({controls,rows,body,visibility},skill,settings().modelTags || [],undefined,readOnly,versionId);
             ecotEditor({controls,rows,visibility});
+            const draft=()=>({...skill,...values(),versions:getVersions.draft(),native:{...skill.native,...insertionValues(values())}});
+            const copy=all=>copyTextWithFeedback(context,entryMarkdown(draft(),settings().modelTags || [],all?undefined:getVersions.activeId()),notify,'条目内容已复制');
+            const copyMenu=moreMenu('复制内容');copyMenu.menu.classList.add('spark-copy-menu');copyMenu.content.append(button('复制当前版本',()=>copy(false)),button('全部复制',()=>copy(true)));
+            const copyIcon=copyMenu.menu.firstElementChild;copyIcon.replaceChildren(el('i',undefined,'fa-solid fa-copy'));copyIcon.setAttribute('role','button');copyIcon.setAttribute('aria-label','复制条目内容');copyIcon.title='复制条目内容';
+            copyIcon.addEventListener('click',event=>{if(getVersions.draft().length===1){event.preventDefault();void copy(false).catch(e=>notify(e.message,true));}});
+            const head=headerActions(body.previousElementSibling);head.prepend(copyMenu.menu);
+            if(!readOnly){const test=button('⚗ 保存并试用',async()=>{tryAfterSave=true;try{await popup.completeAffirmative();}finally{tryAfterSave=false;}});test.dataset.saveTrial='';popup.buttonControls.prepend(test);}
+
             body.querySelector('.spark-ecot-fold').after(body.querySelector('.spark-version-footer'));
             controls.packId.addEventListener('change',()=>{
                 controls.category.replaceChildren();for(const name of categories(controls.packId.value)){const option=el('option',name);option.value=name;controls.category.append(option);}controls.category.value='未分类';
@@ -159,16 +175,19 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
             if(bound!==settings().world)throw new Error('绑定世界书已变化，请重新打开编辑器');
             await world.upsert({...skill,...v,versions:getVersions(),native:{...skill.native,...insertionValues(v),useProbability:skill.native?.useProbability ?? true}});
             await reload();
+            if(tryAfterSave){savedTrial=true;return;}
             const moved=existing && skill.packId!==v.packId;
             notify((moved?'条目已移动并保存':existing?'条目已保存':'条目已创建')+(flow.packReason(v.packId)?'；'+flow.packReason(v.packId)+'，当前 Planner 与生成将跳过此条目':''));
         }});
-        if(editNext)await editSkill(skill,false,versionId);
-        if(navigateId)await editSkill({id:navigateId});
+        if(savedTrial)await trialSkill(skill.id);
+        if(editNext)return await editSkill(skill,false,versionId);
+        if(navigateId)return await editSkill({id:navigateId});
+        return savedTrial;
     }
     function matchesLibrary(skill){
         const query=search.value.trim().toLocaleLowerCase(),selectedIds=new Set([...(flow.current()?.selected.reasoning || []),...(flow.current()?.selected.spark || [])]);
         return !((category.value && category.value!==skill.category) || (type.value && type.value!==skill.type) ||
-            (position.value && String(skill.native?.position)!==position.value) ||
+            (ecot.value && !effectiveEcot(skill)) || (position.value && String(skill.native?.position)!==position.value) ||
             (selectable.value && (skill.enabled!==false)!==(selectable.value==='yes')) || (selected.value && selectedIds.has(skill.id)!==(selected.value==='yes')) ||
             (query && !searchText(skill).includes(query)));
     }
@@ -177,10 +196,10 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
         return searchTexts.get(skill);
     }
     function applyFilter() {
-        const query=search.value.trim().toLocaleLowerCase(), active=!!(query || category.value || type.value || position.value || selectable.value || selected.value);filtering=active;
-        const count=[type,category,position,selectable,selected].filter(s=>s.value).length+Number(scope.value!=='pack');
-        filters.firstChild.textContent=count?`筛选 · ${count}`:'筛选';clearFilters.hidden=!count;
-        const nextFilter=JSON.stringify([selectedPack,scope.value,query,category.value,type.value,position.value,selectable.value,selected.value]);
+        const query=search.value.trim().toLocaleLowerCase(), active=!!(query || category.value || type.value || position.value || selectable.value || selected.value || ecot.value);filtering=active;
+        const count=[type,category,position,selectable,selected,ecot].filter(s=>s.value).length+Number(scope.value!=='pack');
+        filterButton.setAttribute('aria-label',count?`筛选 · ${count} 项生效`:'筛选');filterButton.title=filterButton.getAttribute('aria-label');filterCount.textContent=count?String(count):'';filterCount.hidden=!count;clearFilters.hidden=!count;
+        const nextFilter=JSON.stringify([selectedPack,scope.value,query,category.value,type.value,position.value,selectable.value,selected.value,ecot.value]);
         if(nextFilter!==filterKey){filteredCollapsed.clear();filterKey=nextFilter;}
         for(const [name,group] of groups) {
             const items=skills.filter(s=>s.category===name),visible=items.filter(matchesLibrary).length;
@@ -192,7 +211,7 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
         updateBatch();
     }
     search.addEventListener('input',applyFilter);category.addEventListener('change',applyFilter);
-    for(const filter of [type,position,selectable,selected])filter.addEventListener('change',applyFilter);
+    for(const filter of [type,position,selectable,selected,ecot])filter.addEventListener('change',applyFilter);
     scope.addEventListener('change',()=>render(allSkills));
     function setData(next){
         allSkills=next;
@@ -206,7 +225,7 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
         setData(next);if(page.closest('[hidden]'))return;
         for(const id of managementIds)if(!next.some(s=>s.id===id))managementIds.delete(id);
         if(!state()?.packs.some(p=>p.id===selectedPack))selectedPack=state()?.packs[0]?.id || '';
-        const signature=JSON.stringify([settings().world,next,state(),selectedPack,scope.value,flow.current()?.selected,flow.store().enabledPackIds,flow.chatKey()]);
+        const signature=JSON.stringify([settings().world,next,state(),selectedPack,scope.value,flow.current()?.selected,flow.store().enabledPackIds,flow.chatKey(),modelId,settings().modelTags]);
         if(lastRenderSignature===signature)return;lastRenderSignature=signature;rendering=true;
         const scroll=page.scrollTop;
         batchBar.hidden=!managing;
@@ -221,9 +240,7 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
         for(const name of names) {
             let group=groups.get(name);
             if(!group){group=el('details',undefined,'spark-fold spark-category');group.dataset.categoryGroup=name;group.append(el('summary'),el('div',undefined,'spark-category-items'));groups.set(name,group);list.append(group);
-                group.firstChild.setAttribute('role','button');group.firstChild.setAttribute('aria-expanded','false');
-                const tail=button('⌃ 收起本分类',()=>toggleCategory(name,false));tail.classList.add('spark-collapse-tail');group.lastChild.append(tail);
-                // Handle only activation (mouse/touch click or keyboard), never touchmove.
+                group.firstChild.setAttribute('role','button');group.firstChild.setAttribute('aria-expanded','false');                // Handle only activation (mouse/touch click or keyboard), never touchmove.
                 // The natural group top, unlike its sticky summary, is a stable anchor.
                 group.firstChild.addEventListener('click',event=>{
                     if(rendering)return;
@@ -254,7 +271,7 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
             if(!matchesLibrary(skill))continue;
             let card=cards.get(skill.id);
             if(!card){card=el('div',undefined,'spark-library-row');card.dataset.skillCard=skill.id;cards.set(skill.id,card);}
-            const signature=JSON.stringify([skill,scope.value,state()?.packs]);
+            const signature=JSON.stringify([skill,scope.value,state()?.packs,modelId,settings().modelTags]);
             if(card.sparkSignature!==signature) {
                 card.sparkDispose?.();card.sparkSignature=signature;card.dataset.category=name;card.replaceChildren();
                 const main=el('div',undefined,'spark-library-main');
@@ -263,6 +280,7 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
                 card.sparkDispose=selectedEntryActions(title,{view:()=>managing?(managementIds.has(skill.id)?managementIds.delete(skill.id):managementIds.add(skill.id),updateBatch()):open(),edit:open});
                 title.dataset.skillType=skill.type;title.title=skill.type==='reasoning'?'Reasoning Skill':'火花';main.append(title);
                 const tag=insertionTag(skill.native);if(tag)title.append(el('small',tag,'spark-position-tag'));
+                if(effectiveEcot(skill)){const star=el('span','✧','spark-ecot-indicator');star.title='当前适用版本含有效 ECoT';star.setAttribute('aria-label',star.title);title.append(star);}
                 const description=[scope.value!=='pack'?(state()?.packs.find(p=>p.id===skill.packId)?.name || ''):'',(skill.recommendation || '').slice(0,100)].filter(Boolean).join(' · ');
                 if(description)main.append(el('small',description,'spark-search-detail'));
                 const toggle=el('label',undefined,'spark-library-toggle');const check=el('input');check.type='checkbox';check.checked=skill.enabled;check.setAttribute('aria-label',`允许 Planner 选择：${skill.title}`);
@@ -270,7 +288,8 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
                 const manage=el('input');manage.type='checkbox';manage.dataset.manageId=skill.id;manage.setAttribute('aria-label','管理选择：'+skill.title);manage.addEventListener('change',()=>{if(manage.checked)managementIds.add(skill.id);else managementIds.delete(skill.id);updateBatch();});
                 const edit=button('✎',()=>editSkill(skill));edit.classList.add('spark-entry-edit');edit.setAttribute('aria-label','编辑：'+skill.title);
                 const manageLabel=el('label',undefined,'spark-check-hit');manageLabel.append(manage);
-                toggle.title='可选：允许 Planner 在候选目录中选择';toggle.append(check,el('span','可选'));card.append(manageLabel,toggle,main,edit);
+                const test=button('',()=>trialSkill(skill.id));test.append(el('i',undefined,'fa-solid fa-flask'));test.setAttribute('aria-label','试用：'+skill.title);test.title='单条目试用';test.classList.add('spark-entry-trial');
+                toggle.title='可选：允许 Planner 在候选目录中选择';toggle.append(check,el('span','可选'));card.append(manageLabel,toggle,main,test,edit);
             }
             card.hidden=false;
             const next=group.lastChild.children[index++];
@@ -287,7 +306,10 @@ export function installLibrary(root,context,settings,world,flow,notify,openNativ
             else more.content.append(button);
         }
         categoryTools.prepend(button('全部展开',()=>{for(const [name,group] of groups){expanded.add(name);filteredCollapsed.delete(name);group.open=true;group.firstChild.setAttribute('aria-expanded','true');drawCategory(name);}updateBatch();}));
-        const top=el('div',undefined,'spark-content-heading'),bar=el('div',undefined,'spark-library-searchbar'),secondary=el('div',undefined,'spark-library-secondary');top.append(selector,toggleLabel);bar.append(search,add);filterFields.prepend(scope);secondary.append(frequent,filters,clearFilters,categoryTools,more.menu);tools.replaceChildren(top,info,bar,secondary);
+        frequent.append(button('Planner 视野',()=>showPlannerView(context,flow,editSkill,notify)));
+        for(const [index,b] of [...categoryTools.children].entries()){b.setAttribute('aria-label',index===0?'全部展开':'全部折叠');b.title=b.getAttribute('aria-label');b.replaceChildren(el('i',undefined,index===0?'fa-solid fa-angles-down':'fa-solid fa-angles-up'));}
+        categoryTools.classList.add('spark-list-controls');
+        const top=el('div',undefined,'spark-content-heading'),bar=el('div',undefined,'spark-library-searchbar'),secondary=el('div',undefined,'spark-library-secondary');top.append(selector,toggleLabel);bar.append(search,filterButton,add);filterFields.prepend(scope);filters.firstChild.hidden=true;filterFields.append(clearFilters);secondary.append(frequent,more.menu,categoryTools);tools.replaceChildren(top,info,bar,filters,secondary);
     }
-    return {render,setData,editSkill,actions,tools,batchBar,currentPack,browse,finalizeToolbar};
+    return {render,setData,editSkill,actions,tools,batchBar,currentPack,browse,finalizeToolbar,setModel(id){modelId=id;}};
 }

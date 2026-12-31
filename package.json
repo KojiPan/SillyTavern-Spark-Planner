@@ -14,7 +14,8 @@
     "test:round": "node tests/round-control.e2e.mjs",
     "test:guidance": "node tests/guidance-preview.e2e.mjs",
     "test:assets": "node tests/creative-assets-p2.e2e.mjs",
-    "test:ui-batch1": "node tests/ui-batch1.e2e.mjs"
+    "test:ui-batch1": "node tests/ui-batch1.e2e.mjs",
+    "test:ui-batch2": "node tests/ui-batch2.e2e.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.64.1"

@@ -274,9 +274,9 @@ test('flat Planner copy uses real filtered numbering/order and retains full cond
     const grouped=categorizedCatalogText(f.skills,f.state.packs);assert.ok(grouped.includes('## 包'));assert.ok(grouped.includes('### Spark'));assert.ok(grouped.includes('#### 未分类'));
     f.skills[1].versions=[{id:'special-only',tagId:'special',body:'PRIVATE_VERSION_BODY',recommendation:'仅当前适配版本的完整条件'}];
     f.state.packs.push({id:'off',name:'未启用包',categories:[]});f.skills.push({id:'off-skill',type:'spark',title:'不应导出',body:'PRIVATE_PACK_BODY',enabled:true,packId:'off'});
-    const base=await f.flow.plannerMaterial({modelId:'base'},f.config.modelTags);assert.deepEqual(base.catalog.spark.map(s=>s.id),['s2']);
+    const base=await f.flow.plannerMaterial({modelId:'base'},f.config.modelTags);assert.deepEqual(base.catalog.spark.map(s=>s.id),['s0','s2']);
     const special=await f.flow.plannerMaterial({modelId:'special'},f.config.modelTags),adapted=plannerCatalogText(special);
-    assert.deepEqual(special.catalog.spark.map(s=>s.id),['s0','s2']);assert.ok(adapted.includes('仅当前适配版本的完整条件'));assert.ok(!adapted.includes('PRIVATE_'));assert.ok(!adapted.includes('不应导出'));
+    assert.deepEqual(special.catalog.spark.map(s=>s.id),['s0','s2']);assert.ok(adapted.includes(f.skills[1].recommendation));assert.equal(adapted,plannerCatalogText(base));assert.ok(!adapted.includes('PRIVATE_'));assert.ok(!adapted.includes('不应导出'));
 });
 
 test('checkbox palette removes translucent fill and picks contrasting ink for dark and light theme accents',()=>{

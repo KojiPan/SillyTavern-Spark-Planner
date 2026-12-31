@@ -1,3 +1,4 @@
+import { generationModel } from './model-versions.js';
 import { newUuid } from './browser-compat.js';
 import { showRunDiagnostics } from './run-diagnostics.js';
 import { installModelSettings } from './model-settings.js';
@@ -154,7 +155,7 @@ export function installFeatures(root,context,settings,world,flow,refresh,notify,
         async render(skills,carrierReady=true,reason='features-change',regions=new Set(['library','modules','settings'])) {
             const binding=JSON.stringify([flow.chatKey(),settings().world]);
             const visible=node=>!!node && !node.closest('[hidden]');
-            if(regions.has('library') && visible(assets)){library.render(skills,reason);packManager.setData(skills);}
+            if(regions.has('library') && visible(assets)){const model=await generationModel(context);if(binding!==JSON.stringify([flow.chatKey(),settings().world]) || !visible(assets))return;library.setModel(model.modelId);library.render(skills,reason);packManager.setData(skills);}
             if(regions.has('modules') && visible(modules) && carrierReady)await measureRender('analysis.render',reason,()=>analysisSettings.render());
             if(!regions.has('settings') || !visible(find('[data-page=settings]')))return;
             if(visible(find('[data-settings-directory]')))materialSettings.render();

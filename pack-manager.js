@@ -85,7 +85,7 @@ export function installPackManager(root,context,settings,world,flow,refresh,noti
     })().catch(e=>notify(e.message,true)).finally(()=>{upload.value='';}));
     const chatMode=el('select');chatMode.setAttribute('aria-label','当前聊天创作包组合');
     for(const [value,text] of [['inherit','继承全局默认组合'],['independent','当前聊天独立组合']]){const o=el('option',text);o.value=value;chatMode.append(o);}
-    chatMode.addEventListener('change',async()=>{flow.setEnabledPacks(chatMode.value==='inherit'?null:[...enabledPackIds(state,flow.store())]);await refresh();});
+    chatMode.addEventListener('change',async()=>{await flow.setEnabledPacks(chatMode.value==='inherit'?null:[...enabledPackIds(state,flow.store())]);await refresh();});
     const chatPacks=el('div',undefined,'spark-pack-defaults');
     const combo=el('div');combo.append(chatMode,chatPacks,chatInfo);
     const manage=moreMenu('包操作');actions.firstElementChild.remove();manage.content.append(...actions.children);
@@ -100,7 +100,7 @@ export function installPackManager(root,context,settings,world,flow,refresh,noti
     const manager={initialize,openCombination,setData(next){skills=next;state=flow.packState;if(!combo.closest('[hidden]') || !body.closest('[hidden]'))manager.render(next);},render(next){skills=next;state=flow.packState;
         if(bindingWorld!==settings().world){bindingWorld=settings().world;defaultsDirty=false;defaultsSignature=null;chatSignature=null;}
         const nextDefaults=JSON.stringify([state?.packs.map(p=>[p.id,p.name]),state?.defaultEnabledPackIds]);
-        const nextChat=JSON.stringify([nextDefaults,flow.store().enabledPackIds]);
+        const nextChat=JSON.stringify([flow.chatKey(),nextDefaults,flow.store().enabledPackIds]);
         const pending=new Map([...defaults.querySelectorAll('input')].map(c=>[c.value,c.checked]));
         const updateDefaults=defaultsSignature!==nextDefaults,updateChat=chatSignature!==nextChat;
         if(updateDefaults)defaults.replaceChildren();if(updateChat)chatPacks.replaceChildren();chatMode.disabled=!state;
@@ -108,7 +108,7 @@ export function installPackManager(root,context,settings,world,flow,refresh,noti
         for(const p of state?.packs || []) {
             if(updateDefaults){const label=el('label',p.name,'spark-inline-toggle'),check=el('input');check.type='checkbox';check.value=p.id;check.checked=defaultsDirty && pending.has(p.id)?pending.get(p.id):state.defaultEnabledPackIds.includes(p.id);check.addEventListener('change',()=>{defaultsDirty=true;});label.append(check);defaults.append(label);}
             if(updateChat){const chatLabel=el('label',p.name,'spark-inline-toggle'),chatCheck=el('input');chatCheck.type='checkbox';chatCheck.checked=enabledPackIds(state,flow.store()).has(p.id);chatCheck.disabled=chatMode.value==='inherit';
-            chatCheck.addEventListener('change',async()=>{const ids=enabledPackIds(state,flow.store());if(chatCheck.checked)ids.add(p.id);else ids.delete(p.id);flow.setEnabledPacks([...ids]);await refresh();});chatLabel.append(chatCheck);chatPacks.append(chatLabel); }
+            chatCheck.addEventListener('change',async()=>{await flow.setPackEnabled(p.id,chatCheck.checked,'组合面板包开关');await refresh();});chatLabel.append(chatCheck);chatPacks.append(chatLabel); }
         }
         defaultsSignature=nextDefaults;chatSignature=nextChat;showInfo();
         const active=state?enabledPackIds(state,flow.store()):new Set();

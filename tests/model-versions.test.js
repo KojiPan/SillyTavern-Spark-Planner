@@ -59,7 +59,7 @@ test('import conflicts preserve local definitions and remap only imported versio
     assert.throws(()=>mergeImportedTags([],[],[skill]),/不存在/);
 });
 
-test('Planner resolves using Generation model, five-section modules; Swipe re-resolves without planning and histories stay immutable',async()=>{
+test('Planner selects logical skills independently of Generation model; modules and Swipe retain deterministic version resolution',async()=>{
     let model='google/gemini-argon', calls=0, prompt;
     const listeners=new Map(), user={is_user:true,mes:'input'};
     const config={enabled:true,world:'book',timeout:5,autoContinue:true,reasoningLimit:5,prompts:{...DEFAULT_PROMPTS,task:'TASK_SECTION',protocol:'PROTOCOL_SECTION'},modelTags:structuredClone(tags),
@@ -72,7 +72,7 @@ test('Planner resolves using Generation model, five-section modules; Swipe re-re
     const only={...skill,id:'only-a',title:'Only A',versions:[version('only','a')]};
     const world={skills:async()=>[skill,only],entries:async()=>[entry(skill),entry(only)],ensureDiscovery:async()=>{}};
     const flow=new Workflow(()=>c,()=>config,world);await flow.plan();
-    assert.equal(calls,1);assert.ok(prompt.includes('REC_argon'));assert.ok(!prompt.includes('REC_carbon'));assert.equal(prompt.split('唯一标题').length,2);assert.ok(!prompt.includes('BODY_'));assert.ok(!prompt.includes('NEVER_'));
+    assert.equal(calls,1);assert.ok(!prompt.includes('REC_argon'));assert.ok(!prompt.includes('REC_carbon'));assert.equal(prompt.split('唯一标题').length,2);assert.ok(!prompt.includes('BODY_'));assert.ok(!prompt.includes('NEVER_'));
     const positions=['TASK_SECTION','唯一标题','ANALYSIS_ARGON','PROTOCOL_SECTION','FORMAT_ARGON'].map(t=>prompt.indexOf(t));assert.deepEqual([...positions].sort((a,b)=>a-b),positions);
     assert.ok(flow.current().modelResolution.modules[1].reason);
     const history=structuredClone(flow.store().history[0]);
@@ -80,5 +80,5 @@ test('Planner resolves using Generation model, five-section modules; Swipe re-re
     model='unknown';await flow.intercept([],1,assert.fail,'swipe');assert.equal(flow.active.entries.length,1);assert.ok(flow.active.generationResolution.skills.find(s=>s.id==='only-a').reason);
     config.modelTags[0].groups=[['changed']];assert.deepEqual(flow.store().history[0],history);
     const lore={chatLore:[]};config.enabled=false;flow.lore(lore);assert.equal(lore.chatLore.length,0);
-    model='carbon';config.enabled=true;await flow.plan();assert.ok(prompt.includes('ANALYSIS_CARBON'));assert.ok(prompt.includes('FORMAT_CARBON'));assert.ok(!prompt.includes('Only A'));
+    model='carbon';config.enabled=true;await assert.rejects(flow.plan(),/不可用条目/);assert.ok(prompt.includes('ANALYSIS_CARBON'));assert.ok(prompt.includes('FORMAT_CARBON'));assert.ok(prompt.includes('Only A'));
 });

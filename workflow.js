@@ -3,7 +3,7 @@ import { generationModel, resolveSkills, resolveVersion } from './model-versions
 import { KEY, DEFAULT_PROMPTS, currentTurn, freezeCatalog, parsePlanner, plannerSections, overlayLore, analysisOutputProtocol, extractGuidance } from './core.js';
 import { independentPlanner, inheritedPlanner } from './channels.js';
 import { hasEcot, ecotEntry, versionValue } from './ecot.js';
-import { packReason } from './packs.js';
+import { packReason, changedPackIds } from './packs.js';
 import { legacyAnalysisModules, orderedAnalysisModules, resolveAnalysisModules } from './analysis-modules.js';
 import { assembleInjection, snapshotEntries } from './injection.js';
 import { evidenceEvent, sanitizedRequest, retainRequestBodies, guidanceCount } from './run-evidence.js';
@@ -24,19 +24,22 @@ export class Workflow {
         const c = this.context();
         return c.chatMetadata[KEY] ??= { plans: {}, history: [] };
     }
-    async loadPackState() {
-        this.packState=this.settings().world && this.world.packState ? await this.world.packState() : null;
+    async loadPackState(options) {
+        const world=this.settings().world;
+        const next=world && this.world.packState ? await this.world.packState(options) : null;
+        if(world!==this.settings().world)throw new Error('素材来源已变化，请重试');
+        this.packState=next;
         return this.packState;
     }
     packReason(id) { return packReason(id,this.packState,this.store()); }
-    async analysisModules() {
-        const modules=this.world.analysisModules?await this.world.analysisModules():legacyAnalysisModules(this.settings(),this.packState?.packs[0]?.id || 'default');
-        await this.loadPackState();
+    async analysisModules(options) {
+        const modules=this.world.analysisModules?await this.world.analysisModules(options):legacyAnalysisModules(this.settings(),this.packState?.packs[0]?.id || 'default');
+        await this.loadPackState(options);
         return orderedAnalysisModules(modules,this.store().analysisModuleOrder);
     }
-    async candidateSkills() {
-        const skills=await this.world.skills();
-        await this.loadPackState();
+    async candidateSkills(options) {
+        const skills=await this.world.skills(options);
+        await this.loadPackState(options);
         return skills.filter(s=>!this.packReason(s.packId) && s.enabled!==false);
     }
     historyLimit() { return Math.max(1,Math.min(500,Number(this.settings().historyLimit) || 50)); }
@@ -67,29 +70,61 @@ export class Workflow {
         draft.selectionPolicy=structuredClone(this.policies());draft.policyRevision=this.store().selectionPolicy.revision;
         draft.requiredIds=Object.entries(this.policies()).filter(([,v])=>v==='required').map(([id])=>id);
     }
-    async plannerMaterial(model,tags) {
-        const available=resolveSkills(await this.candidateSkills(),model.modelId,tags), policy=structuredClone(this.policies());
+    async plannerMaterial(_model,_tags,options) {
+        const available=await this.candidateSkills(options), policy=structuredClone(this.policies());
         const required=available.filter(s=>policy[s.id]==='required');
         const missing=Object.entries(policy).filter(([id,value])=>value==='required' && !required.some(s=>s.id===id));
-        if(missing.length)throw new Error('本轮必选条目不可用，请检查所属包、可选开关或模型版本：'+missing.map(([id])=>id).join('、'));
+        if(missing.length)throw new Error('本轮必选条目不可用，请检查所属包或可选开关：'+missing.map(([id])=>id).join('、'));
         return {catalog:freezeCatalog(available.filter(s=>!policy[s.id])),required,policy,policyRevision:this.store().selectionPolicy?.revision};
     }
     requiredNote(required) {
         return required.length?'本轮玩家已确定使用以下素材（不占自主选材上限，无需在选择标记中重复填写）；请结合它们规划，并从可选目录补充其他素材：\n'+required.map(s=>`${s.type==='reasoning'?'Reasoning Skill':'火花'}：${s.title} — ${s.recommendation || '玩家本轮必选'}`).join('\n'):'';
     }
     async plannerPreview() {
+        const chat=this.chatKey(),world=this.settings().world;
         const model=await generationModel(this.context),tags=this.settings().modelTags || [];
-        const material=await this.plannerMaterial(model,tags);
-        const {effective:modules}=resolveAnalysisModules(await this.analysisModules(),model.modelId,tags,this.packState,this.store());
-        const sections=plannerSections(material.catalog,this.settings().prompts,this.settings().reasoningLimit,modules);
-        return {catalog:[sections[1].content,this.requiredNote(material.required)].filter(Boolean).join('\n\n'),
+        const material=await this.plannerMaterial(model,tags,{readOnly:true});
+        const {effective:modules}=resolveAnalysisModules(await this.analysisModules({readOnly:true}),model.modelId,tags,this.packState,this.store());
+        const sections=this.materialSections(material,modules);
+        if(chat!==this.chatKey() || world!==this.settings().world)throw new Error('聊天或素材来源已变化，请重新打开视野');
+        return {catalog:sections[1].content,
             modules:[sections[2].content,sections[4].content].filter(Boolean).join('\n\n'),
+            sections,candidates:material.catalog,requiredItems:material.required,
             required:material.required.length,autonomous:[...material.catalog.reasoning,...material.catalog.spark].length};
     }
-    setEnabledPacks(ids) {
-        if(ids===null)delete this.store().enabledPackIds;
-        else this.store().enabledPackIds=[...new Set(ids)];
+    materialSections(material,modules) {
+        const sections=plannerSections(material.catalog,this.settings().prompts,this.settings().reasoningLimit,modules);
+        sections[1].content=[sections[1].content,this.requiredNote(material.required)].filter(Boolean).join('\n\n');
+        return sections;
+    }
+    async setEnabledPacks(ids,source='组合设置') {
+        const store=this.store(),before=store.enabledPackIds ?? null,after=ids===null?null:[...new Set(ids)];
+        if(JSON.stringify(before)===JSON.stringify(after))return;
+        if(after===null)delete store.enabledPackIds;else store.enabledPackIds=after;
+        console.info('[Spark Planner] 创作包组合变更',{chat:this.chatKey(),source,before,after});
+        if(this.context().saveMetadata)await this.context().saveMetadata();else this.context().saveMetadataDebounced();
+    }
+    setPackEnabled(id,enabled,source) { return this.setEnabledPacks(changedPackIds(this.packState,this.store(),id,enabled),source); }
+    trial() {
+        const trial=this.store().trial;
+        return trial?.chat===this.chatKey() && trial.world===this.settings().world?trial:null;
+    }
+    async startTrial(id) {
+        if(this.run || this.active || this.pending || this.launching)throw new Error('请先结束当前运行再试用');
+        const chat=this.chatKey(),world=this.settings().world,epoch=this.epoch || 0;
+        const skill=(await this.world.skills()).find(s=>s.id===id),model=await generationModel(this.context);
+        if(!skill)throw new Error('条目已删除，无法试用');
+        const resolved=resolveVersion(skill,model.modelId,this.settings().modelTags || []);
+        if(!resolved.version?.body?.trim())throw new Error('无法试用：'+(resolved.reason || '当前版本正文为空'));
+        if(chat!==this.chatKey() || world!==this.settings().world || epoch!==(this.epoch || 0) || this.run || this.active || this.pending)throw new Error('聊天或运行状态已变化，请重新试用');
+        const plan={id:newUuid(),chat,world,trial:true,next:true,selected:{reasoning:[],spark:[]},discovery:'',source:'manual',raw:'',warnings:[],revision:0,applied:false};
+        plan.selected[skill.type].push(id);
+        this.store().trial={chat,world,title:skill.title,plan};
         this.context().saveMetadataDebounced();
+    }
+    cancelTrial() {
+        if(this.active || this.launching || this.run)throw new Error('请先停止当前生成，再取消试用');
+        delete this.store().trial;this.context().saveMetadataDebounced();
     }
     effectiveEntries(entries, latest) {
         return entries.map(e=>{
@@ -109,6 +144,7 @@ export class Workflow {
         return user.extra[KEY];
     }
     current() {
+        if(this.trial())return this.trial().plan;
         const user = currentTurn(this.context().chat);
         const draft=this.store().draft;
         if(draft && draft.chat===this.chatKey() && draft.world===this.settings().world && !draft.cancelled && (draft.next || (draft.standalone && !user) || (draft.turn===user?.extra?.[KEY] && draft.input===user?.mes)))return this.normalizeGuidance(draft);
@@ -127,6 +163,7 @@ export class Workflow {
     mode() { return this.store().runMode || this.settings().runMode || (this.settings().autoContinue===false?'review':'auto'); }
     setMode(mode) {
         if(this.mode()==='manual')this.rememberManual(this.current());
+        if(this.trial())throw new Error('请先取消试用再切换运行模式');
         if(this.mode()==='manual' && mode!=='manual')delete this.store().draft;
         this.store().runMode=mode;
         if(mode==='manual') {
@@ -138,6 +175,7 @@ export class Workflow {
         this.context().saveMetadataDebounced();
     }
     rememberManual(plan) {
+        if(plan?.trial)return;
         if(plan && this.mode()==='manual')this.store().manualArrangement={world:this.settings().world,selected:structuredClone(plan.selected),discovery:plan.discovery || ''};
     }
     async inheritManual() {
@@ -170,6 +208,7 @@ export class Workflow {
             card && [card.description,card.personality,card.scenario,card.first_mes,card.mes_example,card.system_prompt,card.post_history_instructions,card.extensions?.depth_prompt],c.powerUserSettings?.persona_description]);
     }
     ensureDraft() {
+        if(this.trial())return this.trial().plan;
         let plan=this.current();
         if(!plan)plan={id:newUuid(),chat:this.chatKey(),world:this.settings().world,turn:null,input:null,next:true,selected:{reasoning:[],spark:[]},discovery:'',raw:'',warnings:[],source:'manual',revision:0,applied:false};
         if(this.store().draft!==plan)this.store().draft=structuredClone(plan);
@@ -179,7 +218,7 @@ export class Workflow {
         const draft=this.ensureDraft();
         Object.assign(draft,structuredClone(values),{revision:(draft.revision || 0)+1,applied:false,consumed:false,generationFailed:false});
         if(Object.hasOwn(values,'discovery'))draft.guidanceEdited=true;
-        if(this.mode()==='manual' && !this.pending){draft.next=true;draft.source='manual';}
+        if(!draft.trial && this.mode()==='manual' && !this.pending){draft.next=true;draft.source='manual';}
         this.rememberManual(draft);
         this.context().saveMetadataDebounced();
         return draft;
@@ -208,6 +247,7 @@ export class Workflow {
         if(stop)this.context().stopGeneration();
     }
     stopped() {
+        if(this.trial()){this.finishGeneration(false);return;}
         if(this.run?.timedOut){this.active=null;return;} // A timeout is a failure, preserve the editable draft.
         this.cancel({stop:false});
     }
@@ -240,6 +280,7 @@ export class Workflow {
         if (key !== this.chatKey() || worldName !== this.settings().world || epoch!==(this.epoch || 0)) throw new Error('运行已取消、聊天或创作包已切换，规划未应用。');
         const resolved=plan.frozenInjection?{resolution:{skills:[]}}:this.resolveEntries({...copy,entries:this.effectiveEntries(copy.entries,copy.entries)},model,this.settings().modelTags || [],copy.entries);
         const unavailable=resolved.resolution.skills.filter(s=>s.reason);
+        if(plan.trial && unavailable.length)throw new Error('无法试用：'+unavailable.map(s=>s.reason).join('；'));
         if(unavailable.length && !snapshot && !plan.frozenInjection) {
             const ids=new Set(unavailable.map(s=>s.id));
             const draft=this.ensureDraft();
@@ -253,8 +294,8 @@ export class Workflow {
         if (key !== this.chatKey() || worldName !== this.settings().world || epoch!==(this.epoch || 0)) throw new Error('运行已取消、聊天或创作包已切换，规划未应用。');
         if((plan.revision || 0)!==revision)throw new Error('方案在应用期间发生修改，请再次应用。');
         Object.assign(copy,{chat:key,world:worldName,applied:true,cancelled:false});
-        if(copy.turn)this.store().plans[plan.turn] = structuredClone(copy);
-        this.store().draft=copy;
+        if(copy.trial){if(this.trial()?.plan.id!==copy.id)throw new Error('试用已取消或切换，请重新准备');this.trial().plan=copy;}
+        else {if(copy.turn)this.store().plans[plan.turn] = structuredClone(copy);this.store().draft=copy;}
         const record = this.store().history.find(r => r.id === plan.id);
         if (record) {record.applied = structuredClone(copy);if(record.status==='review')record.status='applied';}
         await this.context().saveChat();
@@ -263,6 +304,7 @@ export class Workflow {
         return copy;
     }
     async plan({apply=this.mode()!=='review'}={}) {
+        if(this.trial())throw new Error('请先取消试用再调用 Planner');
         if(this.mode()==='manual')throw new Error('手动编排模式不调用 Planner，请直接应用本轮方案。');
         if (this.run) throw new Error('Planner 正在执行。');
         const c = this.context();
@@ -289,8 +331,7 @@ export class Workflow {
             const modelResolution={...model,tags:structuredClone(tags),skills:[...catalog.reasoning,...catalog.spark,...material.required].map(s=>({skillId:s.id,type:s.type,...s.resolvedVersion})),modules:moduleStates};
             record.modelResolution=structuredClone(modelResolution);
             if (run.cancelled || run.chat !== this.chatKey()) throw new Error('规划已取消或聊天已切换。');
-            const sections=plannerSections(catalog, this.settings().prompts, this.settings().reasoningLimit, modules);
-            sections[1].content=[sections[1].content,this.requiredNote(material.required)].filter(Boolean).join('\n\n');
+            const sections=this.materialSections(material,modules);
             sections[1].source=`目录前后文本与世界书「${run.world}」的本轮冻结候选目录`;
             sections[2].sources=[{source:'全局分析模块调度说明',enabled:!!modules.length,order:0,content:this.settings().prompts.analysisDispatch ?? DEFAULT_PROMPTS.analysisDispatch},...moduleStates.map(m=>({...m,source:`${m.packName} · ${m.name} · ${m.label}`,content:m.assembled?m.version?.analysis || '':''}))];
             sections[4].sources=[{source:'Reasoning Skill / 火花选择格式',enabled:true,order:1,content:this.settings().prompts.selectionFormat ?? DEFAULT_PROMPTS.selectionFormat},
@@ -302,7 +343,7 @@ export class Workflow {
             run.policy=material.policy;run.policyRevision=material.policyRevision;
             run.reasoningLimit=this.settings().reasoningLimit;
             const requestSettings=structuredClone(this.settings());
-            const requestContext=structuredClone({generationModelId:model.modelId,sections,catalog:{reasoning:catalog.reasoning.map(s=>({number:s.number,id:s.id,title:s.title,recommendation:s.recommendation,version:s.resolvedVersion})),spark:catalog.spark.map(s=>({number:s.number,id:s.id,title:s.title,recommendation:s.recommendation,version:s.resolvedVersion}))},modules:moduleStates,diagnostics:{model:model.diagnostic,versions:modelResolution.skills.filter(s=>s.warning)}});
+            const requestContext=structuredClone({generationModelId:model.modelId,sections,catalog:{reasoning:catalog.reasoning.map(s=>({number:s.number,id:s.id,title:s.title,recommendation:s.recommendation,version:s.resolvedVersion ?? null})),spark:catalog.spark.map(s=>({number:s.number,id:s.id,title:s.title,recommendation:s.recommendation,version:s.resolvedVersion ?? null}))},modules:moduleStates,diagnostics:{model:model.diagnostic,versions:modelResolution.skills.filter(s=>s.warning)}});
             const channel=requestSettings.channels?.find(x=>x.id===requestSettings.channelId);
             timeout = setTimeout(() => { run.timedOut=true;run.cancelled = true; run.controller.abort(); c.stopGeneration(); }, (channel?.timeout || this.settings().timeout) * 1000);
             if(this.settings().channelId && !channel) throw new Error('选定渠道已不存在，请改为继承或重新选择');
@@ -423,11 +464,12 @@ export class Workflow {
             evidenceEvent(record,'execution-released');
         }
         if(this.preparedTransport?.kind==='generation')this.preparedTransport=null;
-        if(success && this.store().selectionPolicy?.revision===active.policyRevision)this.clearPolicies();
+        if(success && !active.trial && this.store().selectionPolicy?.revision===active.policyRevision)this.clearPolicies();
         const plan=this.current();
         if(plan?.id===active.id && (plan.revision || 0)===(active.revision || 0)){plan.consumed=!!success;plan.generationFailed=!success;}
         const stored=this.store().plans[active.turn];
         if(stored?.id===active.id){stored.consumed=!!success;stored.generationFailed=!success;}
+        if(success && active.trial && this.trial()?.plan.id===active.id)delete this.store().trial;
         this.context().saveMetadataDebounced();
     }
     async intercept(_chat, _size, abort, type) {
@@ -447,6 +489,14 @@ export class Workflow {
             let plan=this.current();
             const mode=this.mode(),only=this.only,forceReplan=this.forceReplan;this.only=false;this.forceReplan=false;
             const replay=['swipe','regenerate','continue'].includes(type) || !!this.confirmNext;
+            if(this.trial()) {
+                plan=this.trial().plan.applied?this.trial().plan:await this.apply(this.trial().plan);
+                const user=currentTurn(this.context().chat);
+                Object.assign(plan,{next:false,standalone:!user,turn:user?this.turn():newUuid(),input:user?.mes ?? null,generationType:type});
+                const active=await this.activation(plan);
+                if(epoch!==(this.epoch || 0) || chat!==this.chatKey() || !active){abort(true);return;}
+                this.active=active;this.confirmNext=false;this.context().deactivateSendButtons?.();return;
+            }
             if(plan?.next && plan.applied) {
                 const user=currentTurn(this.context().chat);
                 plan={...structuredClone(plan),next:false,standalone:!user,turn:user?this.turn():newUuid(),input:user?.mes ?? null};
@@ -516,6 +566,7 @@ export class Workflow {
         const resolved=this.resolveEntries(effective,model,tags,latest);
         const unavailable=resolved.resolution.skills.filter(s=>s.reason);
         if(unavailable.some(s=>plan.requiredIds?.includes(s.id)))throw new Error('本轮必选条目已不可用，请调整策略或修复素材后重新规划：'+unavailable.filter(s=>plan.requiredIds.includes(s.id)).map(s=>s.title || s.id).join('、'));
+        if(plan.trial && unavailable.length)throw new Error('无法试用：'+unavailable.map(s=>s.reason).join('；'));
         if(unavailable.length && (this.mode()==='review' || plan.source==='manual')) {
             const ids=new Set(unavailable.map(s=>s.id)),draft=this.ensureDraft();
             draft.selected={reasoning:draft.selected.reasoning.filter(id=>!ids.has(id)),spark:draft.selected.spark.filter(id=>!ids.has(id))};
@@ -563,7 +614,7 @@ export class Workflow {
             if(meta?.kind!=='skill' || !selected.has(meta.id))continue;
             const versions=meta.versions?.map(v=>v.tagId==null?{...v,body:entry.content,recommendation:meta.recommendation || ''}:v);
             const r=resolveVersion({body:entry.content,recommendation:meta.recommendation,versions},model.modelId,tags);
-            const reason=meta.unavailable || (meta.enabled===false?'条目已设为不可选':r.reason);
+            const reason=plan.trial?(companions.some(e=>e[KEY]?.kind==='skill' && e[KEY].id===meta.id)?r.reason:'条目已删除'):meta.unavailable || (meta.enabled===false?'条目已设为不可选':r.reason);
             const mainEnabled=!!r.version && !reason && this.settings().enabled!==false, ecotRequested=hasEcot(meta,r.version);
             const companion=companions.find(e=>e[KEY]?.owner===KEY && e[KEY].kind==='ecot' && e[KEY].skillId===meta.id);
             const ecotAllowed=!companion?.[KEY]?.enabledVersionIds || companion[KEY].enabledVersionIds.includes(r.version?.id);
@@ -637,6 +688,7 @@ export class Workflow {
         if(target!==user && (target.is_user || c.chat.indexOf(user)!==c.chat.length-2))throw new Error('目标回复不唯一，请使用酒馆对应楼层的操作');
         this.turn();const fingerprint=this.fingerprint();
         if(replan) {
+            if(this.trial())throw new Error('请先取消试用再重新规划');
             if(this.mode()==='manual')throw new Error('手动模式不调用 Planner');
             await this.plan();
         } else {

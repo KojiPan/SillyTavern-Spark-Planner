@@ -348,6 +348,35 @@ dialog.popup.spark-feature-dialog.spark-work-dialog .popup-body { height: 100%; 
 #spark-planner .spark-library-secondary > .spark-fold { margin:0; border:0; }
 #spark-planner .spark-library-secondary > .spark-fold[open] { flex-basis:100%; order:2; }
 #spark-planner .spark-library-secondary .spark-library-filters { padding-bottom:8px; }
+#spark-planner .spark-library-searchbar input { min-width:0; }
+#spark-planner .spark-library-searchbar .spark-filter-button { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:36px; min-height:36px; }
+#spark-planner .spark-library-secondary { align-items:center; gap:4px 8px; }
+#spark-planner .spark-library-secondary .spark-list-controls { margin-inline-start:auto; gap:8px; }
+#spark-planner .spark-list-controls button { min-width:36px; }
+#spark-planner .spark-library-controls > .spark-fold { margin:0; padding:0; border:0; }
+#spark-planner .spark-library-controls > .spark-fold > summary[hidden] { display:none; }
+.spark-ecot-indicator { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; margin-inline-start:6px; font-size:.82em; line-height:1; color:var(--spark-text); opacity:.95; }
+.spark-entry-trial { flex:0 0 36px; min-height:36px; padding-inline:4px; }
+.spark-header-actions { position:relative; display:flex; align-items:center; gap:6px; }
+.spark-header-actions .spark-copy-menu { position:static; }
+.spark-more-menu.spark-copy-menu > summary { min-width:36px; justify-content:center; }
+.spark-editor-head h3 { flex:1; min-width:0; }
+.spark-editor-head .spark-copy-menu .spark-menu-items { right:0; top:100%; left:auto; }
+.spark-editor-dialog .popup-controls [data-save-trial] { margin-inline-end:auto; min-height:36px; white-space:nowrap; }
+.spark-planner-view-toolbar { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+.spark-view-switch { display:flex; flex:0 1 auto; min-width:0; gap:4px; }
+.spark-view-switch button { min-height:36px; white-space:nowrap; }
+.spark-view-switch button[aria-pressed=true] { color:var(--spark-accent); border-color:var(--spark-accent); }
+.spark-candidate-count { margin-inline-start:auto; font-size:.78em; opacity:.65; white-space:nowrap; }
+.spark-planner-preview-entry { padding-block:8px; }
+.spark-planner-preview-entry-title { font-size:.95em; font-weight:500; padding:0; text-align:start; min-height:36px; }
+.spark-planner-preview-entry-condition { margin-top:4px; font-size:.9em; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
+.spark-planner-input { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.65; }
+dialog.spark-planner-view .popup-controls[hidden] { display:none; }
+.spark-planner-view .spark-feature-form { max-height:100%; }
+.spark-trial-status { padding-block:8px; gap:8px; }
+.spark-trial-status[hidden] { display:none !important; }
+.spark-trial-status span { min-width:0; overflow-wrap:anywhere; }
 #spark-planner details.spark-category { border:0; border-bottom:1px solid var(--spark-border); border-radius:0; margin:0; overflow:visible; padding:0; }
 #spark-planner .spark-category > summary { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:8px; min-height:42px; padding:8px 2px; border-radius:0; background:var(--spark-bg); background:rgb(from var(--spark-bg) r g b / 1); }
 #spark-planner .spark-category > summary::before { content:'›'; width:12px; flex-shrink:0; }
@@ -356,7 +385,6 @@ dialog.popup.spark-feature-dialog.spark-work-dialog .popup-body { height: 100%; 
 #spark-planner .spark-category > summary::-webkit-details-marker { display:none; }
 #spark-planner .spark-category > summary .spark-category-name { flex:1; min-width:0; overflow-wrap:anywhere; font-weight:500; }
 #spark-planner .spark-category > summary small { font-size:11px; color:var(--spark-muted); white-space:nowrap; font-weight:400; }
-#spark-planner .spark-collapse-tail { display:block; margin:4px auto; color:var(--spark-muted); font-size:12px; }
 #spark-planner [data-page=library] { overflow-anchor:none; }
 .spark-entry-actions { display:flex; flex-wrap:wrap; gap:4px 8px; margin-top:12px; }
 .spark-entry-actions .spark-danger { margin-left:auto; border:1px solid var(--spark-border); }

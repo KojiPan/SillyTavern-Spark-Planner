@@ -14,6 +14,11 @@ export function pageNavigation(title, { back, close }) {
     const exit=action('关闭',close);exit.setAttribute('aria-label','关闭'+title);
     header.append(previous,element('h3',title),exit);return header;
 }
+export function headerActions(header) {
+    let actions=header.querySelector(':scope > .spark-header-actions');
+    if(!actions){actions=element('div',undefined,'spark-header-actions');actions.append(header.lastElementChild);header.append(actions);}
+    return actions;
+}
 export async function editDialog(context,{title,fields,submit,notify=()=>{},label='保存',readOnly=false,large=false,size='auto',setup,tokenTarget='generation',stayOpen=false}) {
     const c=context(), form=element('div',undefined,'spark-feature-form');
     const header=pageNavigation(title,{back:()=>popup.completeCancelled(),close:()=>popup.completeCancelled()});

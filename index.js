@@ -1,5 +1,6 @@
 import { generationModel, resolveVersion, matchTags } from './model-versions.js';
 import { KEY, DEFAULT_PROMPTS, migrateDefaults, migrateAnalysisPrompts } from './core.js';
+import { PROMPT_GROUPS, PROMPT_LABELS, taskPromptsMarkdown } from './creative-debug.js';
 import { Workflow } from './workflow.js';
 import { Worldbook } from './worldbook.js';
 import { RegenerateRecovery } from './recovery.js';
@@ -8,7 +9,7 @@ import { getViewState } from './view-state.js';
 import { installFeatures } from './features.js';
 import { DEFAULT_PLANNER_PRESET } from './planner-context.js';
 import { installDiscoverySettings } from './discovery-settings.js';
-import { action, editDialog, fullTextEditor, insertionTag, INSERT_POSITIONS, copyTextWithFeedback } from './editor.js';
+import { action, editDialog, fullTextEditor, insertionTag, INSERT_POSITIONS, copyTextWithFeedback, headerActions } from './editor.js';
 import { hasEcot } from './ecot.js';
 import { choiceControl, selectRoundMaterial } from './selection-state.js';
 import { installTextTools } from './text-tools.js';
@@ -158,11 +159,11 @@ const selectionTray=document.createElement('div');selectionTray.className='spark
 const trayHeading=document.createElement('div');trayHeading.className='spark-content-heading';
 const trayCount=document.createElement('span'),trayItems=document.createElement('div');trayItems.className='spark-chips';trayItems.dataset.pickerSelected='';
 const clearSelection=action('清空已选',()=>{for(const check of selectionNodes('[data-id]')){if(flow.policies()[check.dataset.id]==='required')flow.setTurnPolicy(check.dataset.id,'auto',check.dataset.type);check.checked=false;}saveDraftFromControls();renderSelected();});clearSelection.dataset.clearSelection='';trayHeading.append(trayCount,clearSelection);selectionTray.append(trayHeading,trayItems);
-let selectionOpen=false;
+let selectionOpen=false,selectionPopup;
 adjustSelection.addEventListener('click',()=>void editDialog(context,{title:'本轮选材',size:'work',readOnly:true,label:'确认并返回',submit:()=>{},fields:{},notify,setup:({body,popup,form})=>{
-    popup.dlg.classList.add('spark-selection-dialog');selectionOpen=true;choiceExpanded.clear();choiceFilteredCollapsed.clear();choiceFilterKey='';
+    popup.dlg.classList.add('spark-selection-dialog');selectionOpen=true;selectionPopup=popup;choiceExpanded.clear();choiceFilteredCollapsed.clear();choiceFilterKey='';
     body.before(selectionTray);body.append(selectionBody);form.append(selectionFooter);filterChoices();renderPickerSelected();
-},}).catch(e=>notify(e.message,true)).finally(()=>{selectionOpen=false;selectionFold.append(selectionBody);selectionBody.append(selectionFooter);selectionTray.remove();}));
+},}).catch(e=>notify(e.message,true)).finally(()=>{selectionOpen=false;selectionPopup=null;selectionFold.append(selectionBody);selectionBody.append(selectionFooter);selectionTray.remove();}));
 const selectionHelp=document.createElement('details');selectionHelp.className='spark-selection-help';const helpTitle=document.createElement('summary');helpTitle.textContent='?';helpTitle.setAttribute('aria-label','选材策略说明');const helpText=document.createElement('p');helpText.textContent='自动：由 Planner 判断；必选：强制装配；排除：禁止装配。必选／排除同步调整当前草稿，正文成功后清空策略。批量操作仅作用于当前可见素材。';selectionHelp.append(helpTitle,helpText);
 globalThis.sparkPlannerIntercept = async (...args) => {
     // Observe our interceptor's completion: paused/failed Quiet calls do not always
@@ -188,23 +189,28 @@ function renderPrompts() {
     const box = find('[data-prompts]');
     box.replaceChildren();
     const hint=document.createElement('p');hint.className='spark-hint';hint.textContent='展开后直接编辑，修改自动保存。恢复默认文案前会再次确认。';box.append(hint);
-    const labels = { task: 'Planner 总任务', reasoningBefore: 'Reasoning Skill 目录前置', reasoningAfter: 'Reasoning Skill 目录后置', sparkBefore: '火花目录前置', sparkAfter: '火花目录后置', discovery: '旧心理发现（已迁移）', protocol: '输出总协议', analysisDispatch:'分析模块调度说明', selectionFormat:'Reasoning Skill 与火花选择标记格式', analysisFormatIntro:'分析模块输出总起' };
-    for(const [name,keys] of [['核心任务',['task']],['选材调度',['reasoningBefore','reasoningAfter','sparkBefore','sparkAfter']],['分析模块',['analysisDispatch','analysisFormatIntro']],['输出协议',['selectionFormat','protocol']]]){
+    for(const [name,keys] of PROMPT_GROUPS){
         const group=document.createElement('details');group.className='spark-prompt-group';const summary=document.createElement('summary');summary.textContent=name;group.append(summary);box.append(group);
         let mounted=false;group.addEventListener('toggle',()=>{if(!group.open || mounted)return;mounted=true;
             for(const key of keys){
                 const row=document.createElement('details');row.className='spark-prompt-section';row.dataset.promptKey=key;
-                const title=document.createElement('summary');title.textContent=labels[key];row.append(title);group.append(row);
+                const title=document.createElement('summary');title.textContent=PROMPT_LABELS[key];row.append(title);group.append(row);
                 let input;row.addEventListener('toggle',()=>{if(!row.open || input)return;
-                    input=document.createElement('textarea');input.rows=6;input.value=settings().prompts[key];input.setAttribute('aria-label',labels[key]);
+                    input=document.createElement('textarea');input.rows=6;input.value=settings().prompts[key];input.setAttribute('aria-label',PROMPT_LABELS[key]);
                     input.addEventListener('input',()=>{settings().prompts[key]=input.value;context().saveSettingsDebounced();});row.append(input);
-                    promptDisposables.push(installTextTools(input,context,{target:'planner',key:`prompt:${key}`,expand:()=>void fullTextEditor(context,{title:labels[key],input})}));
+                    promptDisposables.push(installTextTools(input,context,{target:'planner',key:`prompt:${key}`,expand:()=>void fullTextEditor(context,{title:PROMPT_LABELS[key],input})}));
                 });
             }
         });
     }
 }
 
+const promptHeading=find('[data-settings-detail="Planner 任务提示词"] .spark-page-navigation');
+promptHeading.classList.add('spark-content-heading');
+const copyPrompts=action('复制全部',()=>{const drafts=Object.fromEntries([...panel.querySelectorAll('[data-prompt-key]')].filter(row=>row.querySelector('textarea')).map(row=>[row.dataset.promptKey,row.querySelector('textarea').value]));return copyTextWithFeedback(context,taskPromptsMarkdown(settings().prompts,drafts),notify,'Planner 任务提示词已复制');});
+copyPrompts.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();});headerActions(promptHeading).prepend(copyPrompts);
+const trialBar=document.createElement('div');trialBar.className='spark-content-heading spark-trial-status';trialBar.hidden=true;
+const trialTitle=document.createElement('span'),cancelTrial=action('取消试用',async()=>{try{flow.cancelTrial();await renderPlan();}catch(e){notify(e.message,true);}});trialBar.append(trialTitle,cancelTrial);find('[data-turn-selection]').before(trialBar);
 let planRender = 0, displayedChoicesSignature,controlsRevision=0;
 function renderModelBadge(model,tags) {
     const hits=matchTags(model.modelId,tags).sort((a,b)=>Number(b.priority || 0)-Number(a.priority || 0) || (a.id<b.id?-1:a.id>b.id?1:0));
@@ -337,6 +343,8 @@ async function renderPlanContent() {
     catch(e){carrierReady=false;flow.packState=null;}
     if(!valid())return;
     const plan=flow.current(),revision=plan?.revision;
+    trialBar.hidden=!flow.trial();trialTitle.textContent=flow.trial()?'本次试用：'+flow.trial().title:'';
+    adjustSelection.hidden=!!flow.trial();cancelTrial.disabled=!!flow.active || !!flow.launching;
     const record=flow.store().history.find(r=>r.generation?.chat===flow.chatKey() && r.generation.turn===plan?.turn);
     const signature=JSON.stringify([flow.chatKey(),settings().world,model,tags,skills,flow.packState,flow.store().enabledPackIds,plan,record?.generation,flow.policies(),flow.mode(),settings().enabled]);
     if(currentSignature===signature){workspace.refreshMaterials();return;}
@@ -409,7 +417,7 @@ async function renderPlanContent() {
                 body:{label:'正文',type:'textarea',value:used?.content ?? version?.body ?? ''},
                 ...(hasEcot(skill,version)?{ecotText:{label:'ECoT 提问',type:'textarea',value:version.ecotText},ecotOutlet:{label:'Outlet 锚点',value:version.ecotOutlet || 'EcoT'}}:{}),
             }});},
-            edit:async()=>{try{await features.editSkill(skill.id,selection().versionId);}catch(e){notify(e.message,true);}},
+            edit:async()=>{try{if(await features.editSkill(skill.id,selection().versionId))await selectionPopup?.completeCancelled();}catch(e){notify(e.message,true);}},
         };
         row.sparkSignature=rowSignature;
         row.build=()=>{
@@ -460,7 +468,7 @@ function renderSelected() {
         chip.sparkActions=check.sparkActions;
         const item=document.createElement('span');item.className='spark-selected-item';item.dataset.selectedType=type;
         const remove=document.createElement('button');remove.type='button';remove.className='spark-button spark-chip-remove';remove.textContent='×';remove.setAttribute('aria-label','取消选择：'+check.dataset.skillTitle);
-        const deselect=()=>{const current=[...selectionNodes('[data-id]')].find(c=>c.dataset.id===chip.dataset.selectedId);if(!current)return;if(flow.mode()!=='manual' && flow.policies()[chip.dataset.selectedId]==='required')flow.setTurnPolicy(chip.dataset.selectedId,'auto',type);current.checked=false;saveDraftFromControls();renderSelected();};
+        const deselect=()=>{if(flow.trial()){try{flow.cancelTrial();void renderPlan();}catch(e){notify(e.message,true);}return;}const current=[...selectionNodes('[data-id]')].find(c=>c.dataset.id===chip.dataset.selectedId);if(!current)return;if(flow.mode()!=='manual' && flow.policies()[chip.dataset.selectedId]==='required')flow.setTurnPolicy(chip.dataset.selectedId,'auto',type);current.checked=false;saveDraftFromControls();renderSelected();};
         item.append(chip,remove);group.append(item);
         selectedDisposers.push(bindMaterialChip(chip,remove,{view:()=>chip.sparkActions.view(),edit:()=>chip.sparkActions.edit(),deselect}));
 
@@ -472,12 +480,13 @@ function renderSelected() {
 let viewSignature;
 function updateView() {
     const plan = flow.current();
+    cancelTrial.disabled=!!flow.active || !!flow.launching;
     const signature=JSON.stringify([controlsRevision,settings().enabled,flow.mode(),flow.policies(),!!flow.pending,!!flow.run,!!flow.active,!!flow.launching,view.phase,view.error,view.notice,view.dirty,plan && [plan.id,plan.applied,plan.next,plan.consumed,plan.cancelled,plan.generationFailed,plan.awaitingReview,!!plan.original],context().chat.some(m=>m.is_user),context().chat.at(-1)?.is_user,flow.store().inheritManual]);
     if(viewSignature===signature)return;viewSignature=signature;
     find('[data-policy-bar]').hidden=flow.mode()==='manual';
     const policyValues=Object.values(flow.policies());find('[data-policy-summary]').textContent=`必选 ${policyValues.filter(v=>v==='required').length} · 排除 ${policyValues.filter(v=>v==='excluded').length}`;find('[data-policy-bar]').hidden=flow.mode()==='manual' || !policyValues.length;
     find('[data-action=regenerate-story]').hidden=!plan || !!flow.pending;
-    find('[data-action=replan-generate]').hidden=flow.mode()==='manual' || !!flow.pending || !context().chat.some(m=>m.is_user);
+    find('[data-action=replan-generate]').hidden=!!flow.trial() || flow.mode()==='manual' || !!flow.pending || !context().chat.some(m=>m.is_user);
     const state = getViewState({ enabled: settings().enabled, mode:flow.mode(),reviewing:!!flow.pending,planning: !!flow.run || (!flow.pending && view.phase === 'planning'), generating: !flow.pending && view.phase === 'generating', error: view.error || plan?.generationFailed, plan, hasReply: !!context().chat.at(-1) && !context().chat.at(-1).is_user, dirty: view.dirty });
     panel.dataset.viewState = state.phase;
     find('[data-phase]').textContent = state.label;
@@ -485,12 +494,13 @@ function updateView() {
     find('[data-status]').textContent=view.notice || (state.phase==='planning'?'正在规划…':state.phase==='generating'?'正在生成…':'');
     find('[data-status]').hidden=!find('[data-status]').textContent;
     for (const action of ['apply', 'resume', 'cancel','clear']) find(`[data-action=${action}]`).hidden = !state[action];
+    if(flow.trial()){find('[data-action=apply]').hidden=true;find('[data-action=clear]').hidden=true;find('[data-policy-bar]').hidden=true;}
     if(flow.mode()==='manual' && plan?.applied===true)find('[data-action=apply]').hidden=true;
     find('[data-action=cancel]').textContent=flow.pending?'取消本次运行':'停止本次运行';
     find('[data-more]').hidden = false;
     find('[data-action=restore]').hidden = !plan?.original || flow.mode()==='manual';
-    find('[data-action=only]').hidden=flow.mode()==='manual' || !!flow.pending;
-    find('[data-action=replan]').hidden = flow.mode()==='manual' || !context().chat.some(m => m.is_user);
+    find('[data-action=only]').hidden=!!flow.trial() || flow.mode()==='manual' || !!flow.pending;
+    find('[data-action=replan]').hidden = !!flow.trial() || flow.mode()==='manual' || !context().chat.some(m => m.is_user);
     const retry = find('[data-action=replan]');
     retry.textContent = state.phase === 'failed' ? '重试规划' : '重新规划';
     for (const input of selectionNodes('[data-id]')) input.disabled = !settings().enabled || input.dataset.unavailable==='true';
@@ -525,7 +535,7 @@ for (const input of panel.querySelectorAll('[data-setting]')) {
     if (input.type === 'checkbox') input.checked = settings()[key]; else input.value = settings()[key];
     input.addEventListener('change', () => {
         if (input.type === 'number' && !input.checkValidity()) { input.reportValidity(); return; }
-        if(key==='runMode') {if(flow.pending)flow.cancel();flow.setMode(input.value);void renderPlan();}
+        if(key==='runMode') {if(flow.trial()){input.value=flow.mode();notify('请先取消试用再切换运行模式',true);return;}if(flow.pending)flow.cancel();flow.setMode(input.value);void renderPlan();}
         else settings()[key] = input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value;
         if(key==='contextMode') find('[data-planner-preset-row]').hidden=input.value!=='standalone';
         if (key === 'enabled' && !input.checked) flow.cancel();
@@ -595,7 +605,7 @@ panel.addEventListener('click', async event => {
     } catch (error) {
         if(['apply','restore'].includes(action))view.dirty=true;
         flow.only=false;notify(error.message,true);
-        if(['apply','resume','restore','replan'].includes(action))await renderPlan().catch(e=>notify(e.message,true));
+        if(['apply','resume','restore','replan','regenerate-story','replan-generate'].includes(action))await renderPlan().catch(e=>notify(e.message,true));
     }
 });
 function findInput() { return document.querySelector('#send_textarea'); }

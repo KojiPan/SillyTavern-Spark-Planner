@@ -57,15 +57,15 @@ export class Worldbook {
         writes.set(name,pending);
         try{return await pending;}finally{if(writes.get(name)===pending)writes.delete(name);}
     }
-    async entries() {
-        await this.packState();
+    async entries({readOnly=false}={}) {
+        if(!readOnly)await this.packState();
         const { name, data } = await this.read();
         const entries = Object.values(data.entries).filter(e => e[KEY]?.owner === KEY);
         const discovery = entries.find(e=>e[KEY].kind==='discovery' && (!this.settings().discoveryId || e[KEY].id===this.settings().discoveryId));
         return entries.filter(e=>e[KEY].kind !== 'discovery' || e === discovery).map(e => ({ ...e, world: name }));
     }
-    async skills() {
-        const skills=(await this.entries()).filter(e => e[KEY].kind === 'skill').map(e => ({
+    async skills(options) {
+        const skills=(await this.entries(options)).filter(e => e[KEY].kind === 'skill').map(e => ({
             id: e[KEY].id, packId:e[KEY].packId, type: e[KEY].type, title: e.comment || '未命名',
             recommendation: e[KEY].recommendation || '', enabled: e[KEY].enabled !== false,
             versions:e[KEY].versions ? e[KEY].versions.map(v=>v.tagId==null?{...v,body:e.content,recommendation:e[KEY].recommendation || ''}:v) : undefined,
@@ -198,15 +198,21 @@ export class Worldbook {
             this.syncEcotEntries(data, api, name);
         },expected,name);
     }
-    async packState() {
+    async packState({readOnly=false}={}) {
         const {data}=await this.read(), before=JSON.stringify(data);
         const state=migratePacks(data,this.settings().categories || []);
-        if(JSON.stringify(data)!==before)await this.mutate(()=>{},before);
+        if(!readOnly && JSON.stringify(data)!==before)await this.mutate(()=>{},before);
         return structuredClone(state);
     }
-    async analysisModules() {
-        await this.packState();
+    async analysisModules({readOnly=false}={}) {
+        const state=await this.packState({readOnly});
         const {name,data}=await this.read();
+        if(readOnly) {
+            const modules=structuredClone(data[KEY]?.analysisModules || []);
+            if(!data[KEY]?.analysisModulesMigrated && !this.settings().analysisModulesMigratedWorld)
+                for(const module of legacyAnalysisModules(this.settings(),state.packs[0].id))if(!modules.some(m=>m.id===module.id))modules.push(module);
+            return modules;
+        }
         if(!data[KEY].analysisModulesMigrated && !this.settings().analysisModulesMigratedWorld) {
             const modules=legacyAnalysisModules(this.settings(),data[KEY].packs[0].id);
             await this.mutate(latest=>{

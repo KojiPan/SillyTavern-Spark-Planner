@@ -7,6 +7,8 @@ const include=async path=>{files[`spark-planner/${path}`]=new Uint8Array(await r
 for(const file of ['manifest.json','style.css','ui.css','README.md','LICENSE','AGENTS.md','CHANGELOG.md']) await include(file);
 for(const file of ['index.js','core.js','workflow.js','worldbook.js','recovery.js','panel-host.js','view-state.js','skill-pack.js','channels.js','features.js','planner-context.js','discovery-settings.js','editor.js','library.js','model-versions.js','version-editor.js','model-settings.js','request-viewer.js'])await include(file);
 for(const file of ['vendor/fflate.js','vendor/fflate.LICENSE','docs/architecture.md','docs/compatibility.md','docs/default-planner-prompt.md'])await include(file);
+await include('creative-debug.js');
+await include('planner-view.js');
 await include('ecot.js');
 await include('selection-state.js');
 await include('packs.js');

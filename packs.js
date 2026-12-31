@@ -26,6 +26,12 @@ export function enabledPackIds(state, store) {
     const ids=Array.isArray(store?.enabledPackIds)?store.enabledPackIds:state.defaultEnabledPackIds;
     return new Set((ids || []).filter(id=>state.packs.some(p=>p.id===id)));
 }
+// Change only the explicit target, preserving IDs unknown to a stale registry.
+export function changedPackIds(state, store, id, enabled) {
+    const ids=new Set(Array.isArray(store?.enabledPackIds)?store.enabledPackIds:state?.defaultEnabledPackIds || []);
+    if(enabled)ids.add(id);else ids.delete(id);
+    return [...ids];
+}
 export function packReason(packId, state, store) {
     if(!state)return '';
     const pack=state.packs.find(p=>p.id===(packId || DEFAULT_PACK_ID));

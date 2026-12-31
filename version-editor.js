@@ -55,5 +55,8 @@ export function versionEditor({ body, controls, rows, visibility }, item, tags, 
     box.append(head,tabs,create,editing,hint,state);rows[fields.includes('body')?'body':fields[0]].before(box);
     const tail=el('div',undefined,'spark-version-footer');if(!readOnly)tail.append(remove);tail.append(advanced);rows[fields.at(-1)].after(tail);
     for(const key of fields)controls[key].addEventListener('input',capture);priority.addEventListener('input',capture);draw();
-    return ()=>{capture();return validateVersions({versions},fields);};
+    const result=()=>{capture();return validateVersions({versions},fields);};
+    result.draft=()=>{capture();return structuredClone(versions);};
+    result.activeId=()=>active.id;
+    return result;
 }
